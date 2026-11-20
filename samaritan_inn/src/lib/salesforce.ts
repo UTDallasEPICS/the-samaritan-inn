@@ -1,4 +1,4 @@
-import { getDayBounds } from "@/lib/booking";
+import { getDayBounds, getUtcDateForTimeZone } from "@/lib/booking";
 
 const SALESFORCE_API_VERSION = "v59.0";
 const WORK_SCHEDULE_API_VERSION = "v65.0";
@@ -192,8 +192,11 @@ type CreateSalesforceEventInput = {
   endDate: string;
   description?: string;
   location?: string;
-  ownerId: string;
+  // Omitted -> Salesforce makes the integration user the owner.
+  ownerId?: string;
   whatId?: string;
+  // A Contact or Lead the Event is about (work shifts use the resident's Contact).
+  whoId?: string;
 };
 
 export async function createSalesforceEvent(
@@ -214,6 +217,7 @@ export async function createSalesforceEvent(
         Location: input.location,
         OwnerId: input.ownerId,
         WhatId: input.whatId,
+        WhoId: input.whoId,
       }),
     }
   );
@@ -234,6 +238,55 @@ export async function deleteSalesforceEvent(eventId: string) {
     `/services/data/${SALESFORCE_API_VERSION}/sobjects/Event/${eventId}`,
     { method: "DELETE" }
   );
+}
+
+// Changes only the fields given on an existing Event.
+export async function updateSalesforceEvent(
+  eventId: string,
+  fields: Partial<{
+    Subject: string;
+    StartDateTime: string;
+    EndDateTime: string;
+    Description: string;
+    WhoId: string;
+  }>
+) {
+  await salesforceRequest<void>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Event/${eventId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    }
+  );
+}
+
+// Reads Events linked to a Contact (WhoId) that start in [from, to).
+export async function fetchSalesforceEventsForContact(
+  contactId: string,
+  from: Date,
+  to: Date,
+  subjectPrefix?: string
+) {
+  if (!isValidSalesforceId(contactId)) {
+    throw new SalesforceError(`Invalid Salesforce Contact id: ${contactId}`, 400);
+  }
+
+  const subjectFilter = subjectPrefix
+    ? `AND Subject LIKE '${subjectPrefix.replace(/'/g, "\\'")}%'`
+    : "";
+  const query = `SELECT Id, Subject, StartDateTime, EndDateTime, Description, Location FROM Event
+    WHERE WhoId = '${contactId}'
+    AND StartDateTime >= ${from.toISOString()}
+    AND StartDateTime < ${to.toISOString()}
+    ${subjectFilter}
+    ORDER BY StartDateTime`;
+
+  const data = await salesforceRequest<{ records?: SalesforceEventRecord[] }>(
+    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+
+  return data.records ?? [];
 }
 
 const WORK_SCHEDULE_DAYS = {
@@ -266,7 +319,9 @@ function formatScheduleTime(value: string) {
   return { displayTime, hour, minute: match[2] };
 }
 
-function firstOccurrenceOnOrAfter(date: Date, weekday: number) {
+// Exported so shift Events (work-schedule-sync.ts) use the same dates as the
+// Work Schedule record.
+export function firstOccurrenceOnOrAfter(date: Date, weekday: number) {
   const dateOnly = date.toISOString().slice(0, 10);
   const [year, month, day] = dateOnly.split("-").map(Number);
   const anchor = new Date(Date.UTC(year, month - 1, day));
@@ -288,17 +343,18 @@ export async function createSalesforceWorkSchedule(
     throw new Error(`Unsupported Salesforce transportation value: ${schedule.transportation}`);
   }
 
-  const payload: Record<string, string | boolean> = {
+  // Empty values are sent as null (not left out) so that updating an existing
+  // record clears fields that were removed from the schedule.
+  const payload: Record<string, string | boolean | null> = {
     Contact__c: contactId,
     First_Day__c: schedule.weekOf.toISOString().slice(0, 10),
     Frequency__c: "Weekly",
     Transportation__c: transportation,
+    Employer_s__c: schedule.employerName || null,
+    Employer_Location__c: schedule.employerLocation || null,
+    Travel_Time__c: schedule.estimatedTravelTime || null,
+    Comments__c: schedule.commentsNotes?.trim() || null,
   };
-
-  if (schedule.employerName) payload.Employer_s__c = schedule.employerName;
-  if (schedule.employerLocation) payload.Employer_Location__c = schedule.employerLocation;
-  if (schedule.estimatedTravelTime) payload.Travel_Time__c = schedule.estimatedTravelTime;
-  if (schedule.commentsNotes?.trim()) payload.Comments__c = schedule.commentsNotes.trim();
 
   for (const day of schedule.days) {
     const mapping = WORK_SCHEDULE_DAYS[day.dayOfWeek as keyof typeof WORK_SCHEDULE_DAYS];
@@ -314,21 +370,30 @@ export async function createSalesforceWorkSchedule(
 
     const isScheduled = Boolean(startTime && endTime);
     payload[`${mapping.name}__c`] = isScheduled;
-    if (!isScheduled) continue;
+    if (!isScheduled) {
+      // Day off: clear any hours an earlier version of this week had.
+      payload[`${mapping.name}_Hours__c`] = null;
+      payload[`${mapping.shortName}_Start__c`] = null;
+      payload[`${mapping.shortName}_End__c`] = null;
+      continue;
+    }
 
     const start = formatScheduleTime(startTime!);
     const end = formatScheduleTime(endTime!);
     const workDate = firstOccurrenceOnOrAfter(schedule.weekOf, mapping.weekday);
     payload[`${mapping.name}_Hours__c`] = `${start.displayTime} to ${end.displayTime}`;
-    payload[`${mapping.shortName}_Start__c`] = `${workDate}T${start.hour.toString().padStart(2, "0")}:${start.minute}:00-06:00`;
-    payload[`${mapping.shortName}_End__c`] = `${workDate}T${end.hour.toString().padStart(2, "0")}:${end.minute}:00-06:00`;
+    // Central Time with daylight saving (UTC-6 in winter, UTC-5 in summer), so
+    // a 9 AM shift shows as 9 AM in Salesforce all year.
+    payload[`${mapping.shortName}_Start__c`] = getUtcDateForTimeZone(workDate, start.hour, Number(start.minute)).toISOString();
+    payload[`${mapping.shortName}_End__c`] = getUtcDateForTimeZone(workDate, end.hour, Number(end.minute)).toISOString();
   }
 
   const fields = Object.keys(payload);
   const query = `SELECT Id, ${fields.join(", ")} FROM Work_Schedule__c
     WHERE Contact__c = '${contactId}'
     AND First_Day__c = ${payload.First_Day__c}
-    AND Frequency__c = 'Weekly'`;
+    AND Frequency__c = 'Weekly'
+    ORDER BY CreatedDate DESC`;
   const existingRecords = await salesforceRequest<{
     records?: Record<string, unknown>[];
   }>(`/services/data/${WORK_SCHEDULE_API_VERSION}/query?q=${encodeURIComponent(query)}`);
@@ -347,6 +412,26 @@ export async function createSalesforceWorkSchedule(
 
   if (typeof existingRecord?.Id === "string") {
     return existingRecord.Id;
+  }
+
+  // Same resident and week but different details (the schedule was resubmitted
+  // and approved again): update that week's record instead of adding another.
+  // If earlier testing left several, the newest one is updated.
+  const recordForWeek = existingRecords.records?.[0];
+  if (typeof recordForWeek?.Id === "string") {
+    // Contact__c is a master-detail field: settable on create, never on update
+    // (Salesforce rejects it). It already matches, since the query filters on it.
+    const { Contact__c: _contact, ...updateFields } = payload;
+    void _contact;
+    await salesforceRequest<void>(
+      `/services/data/${WORK_SCHEDULE_API_VERSION}/sobjects/Work_Schedule__c/${recordForWeek.Id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updateFields),
+      }
+    );
+    return recordForWeek.Id;
   }
 
   const data = await salesforceRequest<{ id?: string }>(

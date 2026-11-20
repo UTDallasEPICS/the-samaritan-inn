@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
 import { can } from '@/lib/permissions';
 import { createSalesforceWorkSchedule, isValidSalesforceId } from '@/lib/salesforce';
+import { syncShiftEventsForSchedule } from '@/lib/work-schedule-sync';
 import type { NextRequest } from 'next/server';
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -75,6 +76,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           {
             error: 'Approval was saved, but Salesforce work schedule creation failed.',
             detail: error instanceof Error ? error.message : 'Unknown Salesforce error.',
+          },
+          { status: 502 }
+        );
+      }
+
+      // One calendar Event per workday, linked to the same Contact. Safe to
+      // repeat: "Retry Salesforce Sync" fixes failed days without duplicates.
+      const eventSync = await syncShiftEventsForSchedule({ scheduleId: id, contactId });
+      if (eventSync.errors.length) {
+        console.error('Work schedule Salesforce Event sync failed:', eventSync.errors);
+        return NextResponse.json(
+          {
+            error: 'Approval was saved and the Work Schedule record was created, but some Salesforce Events failed.',
+            detail: eventSync.errors.join(' '),
           },
           { status: 502 }
         );
