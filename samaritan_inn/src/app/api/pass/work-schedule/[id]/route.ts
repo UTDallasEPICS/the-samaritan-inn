@@ -4,7 +4,10 @@ import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
 import { can } from '@/lib/permissions';
 import {
   createSalesforceWorkSchedule,
-  isValidSalesforceId,
+  ensureContactHasResidentHousehold,
+  findSalesforceContactIdByEmail,
+  findSalesforceUsernameByEmail,
+  isValidSalesforceContactId,
 } from '@/lib/salesforce';
 import type { NextRequest } from 'next/server';
 
@@ -47,11 +50,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     let salesforceUsername: string | null = null;
 
     if (shouldSyncToSalesforce) {
-      salesforceContactId = process.env.SF_TEST_CONTACT_ID ?? null;
-      if (!salesforceContactId || !isValidSalesforceId(salesforceContactId)) {
+      const resident = await prisma.user.findUnique({
+        where: { id: existing.userId },
+        select: { email: true, salesforceContactId: true },
+      });
+      if (!resident) {
+        return NextResponse.json({ error: 'Resident account could not be found.' }, { status: 400 });
+      }
+      salesforceContactId = resident.salesforceContactId?.trim() ?? null;
+      if (!salesforceContactId || !isValidSalesforceContactId(salesforceContactId)) {
+        salesforceContactId = await findSalesforceContactIdByEmail(resident.email);
+        await prisma.user.update({
+          where: { id: existing.userId },
+          data: { salesforceContactId },
+        });
+      }
+      if (!isValidSalesforceContactId(salesforceContactId)) {
         return NextResponse.json(
-          { error: 'Salesforce Contact configuration is missing or invalid.' },
-          { status: 500 }
+          { error: 'This resident is not linked to a valid Salesforce Contact.' },
+          { status: 400 }
         );
       }
 
@@ -64,7 +81,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       const assignedCaseworker = await prisma.user.findUnique({
         where: { id: existing.assignedCaseworkerId },
-        select: { salesforceUsername: true, role: true },
+        select: { email: true, salesforceUsername: true, role: true },
       });
       if (
         !assignedCaseworker ||
@@ -75,12 +92,35 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           { status: 400 }
         );
       }
-      const assignedSalesforceUsername = assignedCaseworker.salesforceUsername?.trim();
+      // Use the saved Salesforce username if there is one; otherwise find the caseworker's
+      // Salesforce user by their app email and remember it for next time.
+      let assignedSalesforceUsername = assignedCaseworker.salesforceUsername?.trim() || null;
       if (!assignedSalesforceUsername) {
-        return NextResponse.json(
-          { error: 'Add a Salesforce email to the assigned caseworker profile before approving this work schedule.' },
-          { status: 400 }
-        );
+        assignedSalesforceUsername = await findSalesforceUsernameByEmail(assignedCaseworker.email);
+        if (!assignedSalesforceUsername) {
+          return NextResponse.json(
+            {
+              error: `No active Salesforce user has the email ${assignedCaseworker.email}. The caseworker's app email must match their Salesforce email.`,
+            },
+            { status: 400 }
+          );
+        }
+        const otherOwner = await prisma.user.findFirst({
+          where: { salesforceUsername: assignedSalesforceUsername, NOT: { id: existing.assignedCaseworkerId } },
+          select: { email: true },
+        });
+        if (otherOwner) {
+          return NextResponse.json(
+            {
+              error: `Salesforce user ${assignedSalesforceUsername} is already linked to another app account (${otherOwner.email}).`,
+            },
+            { status: 409 }
+          );
+        }
+        await prisma.user.update({
+          where: { id: existing.assignedCaseworkerId },
+          data: { salesforceUsername: assignedSalesforceUsername },
+        });
       }
       salesforceUsername = assignedSalesforceUsername;
     }
@@ -107,6 +147,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (!salesforceContactId || !salesforceUsername) {
           throw new Error('Salesforce caseworker configuration could not be resolved.');
         }
+        await ensureContactHasResidentHousehold(salesforceContactId);
         await createSalesforceWorkSchedule(
           savedSchedule,
           salesforceContactId,

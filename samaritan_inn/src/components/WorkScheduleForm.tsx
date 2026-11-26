@@ -77,6 +77,10 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
     e.preventDefault();
     setError(null);
 
+    if (!form.assignedCaseworkerId) {
+      setError('Please select your caseworker.');
+      return;
+    }
     if (form.employmentStatus === 'EMPLOYED' && !form.employerName.trim()) {
       setError('Please enter the name of your employer.');
       return;

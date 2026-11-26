@@ -83,6 +83,162 @@ export function isValidSalesforceId(value: string) {
   return SALESFORCE_ID_PATTERN.test(value);
 }
 
+export function isValidSalesforceContactId(value: string) {
+  return /^003[a-zA-Z0-9]{12,15}$/.test(value);
+}
+
+function escapeSoqlString(value: string) {
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+export async function findSalesforceContactIdByEmail(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) throw new Error("Resident email is required for Salesforce Contact lookup.");
+
+  const query = `SELECT Id FROM Contact WHERE Email = '${escapeSoqlString(normalizedEmail)}'`;
+  const data = await salesforceRequest<{ records?: Array<{ Id?: string }> }>(
+    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+  const ids = (data.records ?? [])
+    .map(record => record.Id)
+    .filter((id): id is string => Boolean(id));
+
+  if (ids.length === 0) {
+    throw new Error("No Salesforce Contact matched the resident email.");
+  }
+  if (ids.length > 1) {
+    throw new Error("Multiple Salesforce Contacts matched the resident email.");
+  }
+  if (!isValidSalesforceContactId(ids[0])) {
+    throw new Error("Salesforce returned an invalid Contact ID.");
+  }
+  return ids[0];
+}
+
+// Finds the active Salesforce user whose email matches a caseworker's app email.
+// Sandboxes append ".invalid" to user emails on refresh, so that variant is matched too.
+export async function findSalesforceUsernameByEmail(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+
+  const escaped = escapeSoqlString(normalizedEmail);
+  const query =
+    `SELECT Username FROM User WHERE IsActive = true AND Email IN ('${escaped}', '${escaped}.invalid')`;
+  const data = await salesforceRequest<{ records?: Array<{ Username?: string }> }>(
+    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+  const usernames = (data.records ?? [])
+    .map(record => record.Username)
+    .filter((username): username is string => Boolean(username));
+
+  if (usernames.length > 1) {
+    throw new Error(`Multiple active Salesforce users have the email ${normalizedEmail}.`);
+  }
+  return usernames[0] ?? null;
+}
+
+let cachedResidentHouseholdRecordTypeId: string | null = null;
+
+async function getResidentHouseholdRecordTypeId() {
+  if (cachedResidentHouseholdRecordTypeId) return cachedResidentHouseholdRecordTypeId;
+
+  const query =
+    "SELECT Id FROM RecordType WHERE SobjectType = 'Account' AND DeveloperName = 'Resident_Household' AND IsActive = true";
+  const data = await salesforceRequest<{ records?: Array<{ Id?: string }> }>(
+    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+  const id = data.records?.[0]?.Id;
+
+  if (!id || !isValidSalesforceId(id)) {
+    throw new SalesforceError("Salesforce Resident Household record type was not found.", 500, data);
+  }
+
+  cachedResidentHouseholdRecordTypeId = id;
+  return id;
+}
+
+async function createResidentHouseholdAccount(residentName: string) {
+  const recordTypeId = await getResidentHouseholdRecordTypeId();
+  const data = await salesforceRequest<{ id?: string }>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Account`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        Name: `${residentName} Household`,
+        RecordTypeId: recordTypeId,
+      }),
+    }
+  );
+
+  if (!data?.id || !/^001[a-zA-Z0-9]{12,15}$/.test(data.id)) {
+    throw new SalesforceError("Salesforce did not return a valid Account ID.", 502, data);
+  }
+
+  return data.id;
+}
+
+// Contacts created before Household Accounts were added have no parent Account, which makes
+// them private and blocks caseworkers from creating Work Schedules on them. Attach one if missing.
+export async function ensureContactHasResidentHousehold(contactId: string) {
+  const contact = await salesforceRequest<{ Name?: string; AccountId?: string | null }>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Contact/${contactId}?fields=Name,AccountId`
+  );
+  if (contact?.AccountId) return;
+
+  const accountId = await createResidentHouseholdAccount(contact?.Name?.trim() || "Resident");
+  await salesforceRequest<null>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Contact/${contactId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ AccountId: accountId }),
+    }
+  );
+}
+
+export async function findOrCreateSalesforceContactId(name: string, email: string) {
+  const normalizedName = name.trim();
+  const normalizedEmail = email.trim().toLowerCase();
+
+  try {
+    return await findSalesforceContactIdByEmail(normalizedEmail);
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "No Salesforce Contact matched the resident email.") {
+      throw error;
+    }
+  }
+
+  const nameParts = normalizedName.split(/\s+/).filter(Boolean);
+  const lastName = nameParts.pop() || "Resident";
+  const firstName = nameParts.join(" ") || undefined;
+
+  // Contacts are "Controlled by Parent": without an Account the Contact is private and
+  // caseworkers cannot edit it, which blocks Work_Schedule__c (master-detail) inserts.
+  const accountId = await createResidentHouseholdAccount(normalizedName || lastName);
+
+  const data = await salesforceRequest<{ id?: string }>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Contact`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        FirstName: firstName,
+        LastName: lastName,
+        Email: normalizedEmail,
+        AccountId: accountId,
+      }),
+    }
+  );
+
+  if (!data?.id || !isValidSalesforceContactId(data.id)) {
+    throw new SalesforceError("Salesforce did not return a valid Contact ID.", 502, data);
+  }
+
+  return data.id;
+}
+
+
 export function resolveSalesforceOwnerId(ownerId?: string | null) {
   const resolvedOwnerId = ownerId ?? process.env.SF_OWNER_ID;
 
