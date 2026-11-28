@@ -548,6 +548,12 @@ function firstOccurrenceOnOrAfter(date: Date, weekday: number) {
   return anchor.toISOString().slice(0, 10);
 }
 
+function nextDay(dateOnly: string) {
+  const date = new Date(`${dateOnly}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 function formatSalesforceTravelTime(value: string) {
   const formatted = value.trim().replace(/\bminutes?\b/gi, "min");
   if (formatted.length > 10) {
@@ -603,9 +609,12 @@ export async function createSalesforceWorkSchedule(
     const start = formatScheduleTime(startTime!);
     const end = formatScheduleTime(endTime!);
     const workDate = firstOccurrenceOnOrAfter(schedule.weekOf, mapping.weekday);
+    // Overnight shifts (e.g. 10 PM to 6 AM) end on the following day. Both times are
+    // validated zero-padded 24-hour "HH:MM" strings, so they compare correctly as text.
+    const endDate = endTime! < startTime! ? nextDay(workDate) : workDate;
     payload[`${mapping.name}_Hours__c`] = `${start.displayTime} to ${end.displayTime}`;
     payload[`${mapping.shortName}_Start__c`] = `${workDate}T${start.hour.toString().padStart(2, "0")}:${start.minute}:00-06:00`;
-    payload[`${mapping.shortName}_End__c`] = `${workDate}T${end.hour.toString().padStart(2, "0")}:${end.minute}:00-06:00`;
+    payload[`${mapping.shortName}_End__c`] = `${endDate}T${end.hour.toString().padStart(2, "0")}:${end.minute}:00-06:00`;
   }
 
   const fields = Object.keys(payload);
