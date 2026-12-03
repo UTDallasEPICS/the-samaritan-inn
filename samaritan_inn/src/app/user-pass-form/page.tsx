@@ -9,6 +9,7 @@ import ExtendedCurfewForm from '@/components/ExtendedCurfewForm';
 import PassRequestForm from '@/components/PassRequestForm';
 import StatusBadge from '@/components/StatusBadge';
 import { can } from '@/lib/permissions';
+import { getFirstName } from '@/lib/names';
 
 type FormType = 'work-schedule' | 'extended-curfew' | 'pass-request' | null;
 
@@ -91,7 +92,7 @@ export default function PassFormPage() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-primary">Pass Forms</h1>
-          <p className="text-secondary font-semibold mt-1">Hi, {userName}</p>
+          <p className="text-xl text-secondary font-semibold mt-1">Hi {getFirstName(session?.user?.name)}</p>
         </div>
 
         <div className="flex flex-wrap justify-center gap-8 mt-10">

@@ -52,6 +52,8 @@ model User {
   password              String
   name                  String
   role                  String                  @default("resident") // "resident" | "admin" | "caseworker" | "lead_lifecoach" (see src/lib/permissions.ts)
+  salesforceContactId   String?                 @unique // residents: their Salesforce Contact record (set by an admin)
+  salesforceEmail       String?                 // staff: optional Salesforce username if different from login email; trimmed + lowercase (set on Profile)
   emailVerified         DateTime?
   image                 String?
   createdAt             DateTime                @default(now())
