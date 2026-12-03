@@ -69,12 +69,16 @@ export default function AdminUsersPage() {
         body: JSON.stringify({ role: newRole }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error);
+        const body = await res.json().catch(() => null);
+        throw new Error(typeof body?.error === 'string' ? body.error : undefined);
       }
     } catch (err) {
       setUsers(previous);
-      setError(err instanceof Error && err.message ? err.message : 'Failed to update role. Please try again.');
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to update role. Please try again.'
+      );
     } finally {
       setSavingId(null);
     }
@@ -146,46 +150,52 @@ export default function AdminUsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map(u => (
-                    <tr key={u.id} className="border-b border-gray-100 hover:bg-gray-50">
-                      <td className="py-3 px-4 text-gray-700">{u.name}</td>
-                      <td className="py-3 px-4 text-gray-700">{u.email}</td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={u.role}
-                          // Admins can't change their own role, so the site always keeps an admin.
-                          disabled={savingId === u.id || u.id === session?.user?.id}
-                          title={u.id === session?.user?.id ? "You can't change your own role" : undefined}
-                          onChange={e => handleRoleChange(u.id, e.target.value as Role)}
-                          className="border border-gray-300 rounded px-2 py-1 text-gray-700 disabled:opacity-50"
-                        >
-                          {ROLES.map(role => (
-                            <option key={role} value={role}>
-                              {ROLE_LABELS[role]}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-3 px-4">
-                        {u.emailVerified ? (
-                          <span className="text-green-800">
-                            Yes, {new Date(u.emailVerified).toLocaleDateString()}
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-gray-600">Not yet</span>
-                            <button
-                              onClick={() => resendSetupEmail(u)}
-                              disabled={sendingId === u.id}
-                              className="rounded border border-gray-400 px-2 py-1 text-xs font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50"
-                            >
-                              {sendingId === u.id ? 'Sending…' : 'Resend setup email'}
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {users.map(u => {
+                    // Admins can't change their own role (the API refuses too).
+                    const isSelf = u.id === session?.user?.id;
+                    return (
+                      <tr key={u.id} className="border-b border-gray-100 hover:bg-gray-50">
+                        <td className="py-3 px-4 text-gray-700">
+                          {u.name}
+                          {isSelf && <span className="ml-2 text-xs text-gray-400">(you)</span>}
+                        </td>
+                        <td className="py-3 px-4 text-gray-700">{u.email}</td>
+                        <td className="py-3 px-4">
+                          <select
+                            value={u.role}
+                            disabled={isSelf || savingId === u.id}
+                            title={isSelf ? "You can't change your own role" : undefined}
+                            onChange={e => handleRoleChange(u.id, e.target.value as Role)}
+                            className="border border-gray-300 rounded px-2 py-1 text-gray-700 disabled:opacity-50"
+                          >
+                            {ROLES.map(role => (
+                              <option key={role} value={role}>
+                                {ROLE_LABELS[role]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-3 px-4">
+                          {u.emailVerified ? (
+                            <span className="text-green-800">
+                              Yes, {new Date(u.emailVerified).toLocaleDateString()}
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-gray-600">Not yet</span>
+                              <button
+                                onClick={() => resendSetupEmail(u)}
+                                disabled={sendingId === u.id}
+                                className="rounded border border-gray-400 px-2 py-1 text-xs font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50"
+                              >
+                                {sendingId === u.id ? 'Sending…' : 'Resend setup email'}
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
