@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react';
 import CaseworkerSelect from './CaseworkerSelect';
 
 type EmploymentStatus = 'EMPLOYED' | 'UNEMPLOYED';
-type Transportation = 'WALK' | 'BIKE' | 'OWN_CAR' | 'RIDE';
+type Transportation = 'NONE' | 'WALK' | 'BIKE' | 'OWN_CAR' | 'RIDE';
 type DayOfWeek = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN';
 
 const DAYS: DayOfWeek[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
@@ -57,7 +57,7 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
     employerName: '',
     employerLocation: '',
     weekOf: new Date().toISOString().slice(0, 10),
-    transportation: 'BIKE',
+    transportation: 'NONE',
     estimatedTravelTime: '',
     residentSignature: '',
     signatureDate: new Date().toISOString().slice(0, 10),
@@ -290,6 +290,7 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
           className={inputClass}
           required
         >
+          <option value="NONE">(none)</option>
           <option value="WALK">Walk</option>
           <option value="BIKE">Bike</option>
           <option value="OWN_CAR">Own car</option>
