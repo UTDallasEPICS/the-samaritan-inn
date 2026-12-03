@@ -63,6 +63,27 @@ model User {
   ExtendedCurfewRequest ExtendedCurfewRequest[]
   PassRequest           PassRequest[]
   WorkSchedule          WorkSchedule[]
+  salesforceShiftEvents SalesforceShiftEvent[]
+}
+
+// One row per Salesforce Event created from an approved work schedule
+// (src/lib/work-schedule-sync.ts), so re-syncing updates that Event instead of
+// creating a duplicate.
+model SalesforceShiftEvent {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateKey           String   // YYYY-MM-DD (Central Time) of the shift
+  startTime         String   // "HH:MM" as submitted
+  endTime           String   // "HH:MM" as submitted
+  contactId         String   // resident's Salesforce Contact (the Event's WhoId)
+  subject           String   // Event subject as last sent, e.g. "Work: Capital One"
+  salesforceEventId String   @unique
+  workScheduleId    String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([userId, dateKey])
 }
 
 model ScheduledEvent {
