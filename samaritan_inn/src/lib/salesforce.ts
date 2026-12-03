@@ -1,7 +1,18 @@
+import { createPrivateKey, createSign } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { getDayBounds } from "@/lib/booking";
 
 const SALESFORCE_API_VERSION = "v59.0";
+const WORK_SCHEDULE_API_VERSION = "v65.0";
 const SALESFORCE_ID_PATTERN = /^[a-zA-Z0-9]{15,18}$/;
+const TOKEN_CACHE_FALLBACK_MS = 5 * 60 * 1000;
+const JWT_TOKEN_CACHE_FALLBACK_MS = 5 * 60 * 1000;
+
+let cachedSalesforceToken: { accessToken: string; expiresAt: number } | null = null;
+const cachedSalesforceJwtSessions = new Map<
+  string,
+  { accessToken: string; instanceUrl: string; expiresAt: number }
+>();
 
 export type SalesforceEventRecord = {
   Id?: string;
@@ -10,6 +21,20 @@ export type SalesforceEventRecord = {
   Subject?: string;
   Description?: string | null;
   Location?: string | null;
+};
+
+type SalesforceWorkScheduleInput = {
+  weekOf: Date;
+  employerName: string | null;
+  employerLocation: string | null;
+  estimatedTravelTime: string;
+  transportation: string;
+  commentsNotes: string | null;
+  days: {
+    dayOfWeek: string;
+    startTime: string | null;
+    endTime: string | null;
+  }[];
 };
 
 export class SalesforceError extends Error {
@@ -33,9 +58,186 @@ function getRequiredEnv(name: string) {
   return value;
 }
 
+function getSalesforceLoginUrl() {
+  return (process.env.SF_DOMAIN_URL || getRequiredEnv("SF_LOGIN_URL")).replace(/\/+$/, "");
+}
+
+function getSalesforceInstanceUrl() {
+  return (process.env.SF_INSTANCE_URL || getRequiredEnv("SF_DOMAIN_URL")).replace(/\/+$/, "");
+}
+
+function getAllowedSalesforceJwtUsernames() {
+  return new Set(
+    (process.env.SF_JWT_ALLOWED_USERNAMES || "")
+      .split(",")
+      .map(username => username.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+export function isAllowedSalesforceJwtUsername(username: string) {
+  return getAllowedSalesforceJwtUsernames().has(username.trim().toLowerCase());
+}
+
 export function isValidSalesforceId(value: string) {
   return SALESFORCE_ID_PATTERN.test(value);
 }
+
+export function isValidSalesforceContactId(value: string) {
+  return /^003[a-zA-Z0-9]{12,15}$/.test(value);
+}
+
+function escapeSoqlString(value: string) {
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+export async function findSalesforceContactIdByEmail(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) throw new Error("Resident email is required for Salesforce Contact lookup.");
+
+  const query = `SELECT Id FROM Contact WHERE Email = '${escapeSoqlString(normalizedEmail)}'`;
+  const data = await salesforceRequest<{ records?: Array<{ Id?: string }> }>(
+    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+  const ids = (data.records ?? [])
+    .map(record => record.Id)
+    .filter((id): id is string => Boolean(id));
+
+  if (ids.length === 0) {
+    throw new Error("No Salesforce Contact matched the resident email.");
+  }
+  if (ids.length > 1) {
+    throw new Error("Multiple Salesforce Contacts matched the resident email.");
+  }
+  if (!isValidSalesforceContactId(ids[0])) {
+    throw new Error("Salesforce returned an invalid Contact ID.");
+  }
+  return ids[0];
+}
+
+// Finds the active Salesforce user whose email matches a caseworker's app email.
+// Sandboxes append ".invalid" to user emails on refresh, so that variant is matched too.
+export async function findSalesforceUsernameByEmail(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+
+  const escaped = escapeSoqlString(normalizedEmail);
+  const query =
+    `SELECT Username FROM User WHERE IsActive = true AND Email IN ('${escaped}', '${escaped}.invalid')`;
+  const data = await salesforceRequest<{ records?: Array<{ Username?: string }> }>(
+    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+  const usernames = (data.records ?? [])
+    .map(record => record.Username)
+    .filter((username): username is string => Boolean(username));
+
+  if (usernames.length > 1) {
+    throw new Error(`Multiple active Salesforce users have the email ${normalizedEmail}.`);
+  }
+  return usernames[0] ?? null;
+}
+
+let cachedResidentHouseholdRecordTypeId: string | null = null;
+
+async function getResidentHouseholdRecordTypeId() {
+  if (cachedResidentHouseholdRecordTypeId) return cachedResidentHouseholdRecordTypeId;
+
+  const query =
+    "SELECT Id FROM RecordType WHERE SobjectType = 'Account' AND DeveloperName = 'Resident_Household' AND IsActive = true";
+  const data = await salesforceRequest<{ records?: Array<{ Id?: string }> }>(
+    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+  const id = data.records?.[0]?.Id;
+
+  if (!id || !isValidSalesforceId(id)) {
+    throw new SalesforceError("Salesforce Resident Household record type was not found.", 500, data);
+  }
+
+  cachedResidentHouseholdRecordTypeId = id;
+  return id;
+}
+
+async function createResidentHouseholdAccount(residentName: string) {
+  const recordTypeId = await getResidentHouseholdRecordTypeId();
+  const data = await salesforceRequest<{ id?: string }>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Account`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        Name: `${residentName} Household`,
+        RecordTypeId: recordTypeId,
+      }),
+    }
+  );
+
+  if (!data?.id || !/^001[a-zA-Z0-9]{12,15}$/.test(data.id)) {
+    throw new SalesforceError("Salesforce did not return a valid Account ID.", 502, data);
+  }
+
+  return data.id;
+}
+
+// Contacts created before Household Accounts were added have no parent Account, which makes
+// them private and blocks caseworkers from creating Work Schedules on them. Attach one if missing.
+export async function ensureContactHasResidentHousehold(contactId: string) {
+  const contact = await salesforceRequest<{ Name?: string; AccountId?: string | null }>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Contact/${contactId}?fields=Name,AccountId`
+  );
+  if (contact?.AccountId) return;
+
+  const accountId = await createResidentHouseholdAccount(contact?.Name?.trim() || "Resident");
+  await salesforceRequest<null>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Contact/${contactId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ AccountId: accountId }),
+    }
+  );
+}
+
+export async function findOrCreateSalesforceContactId(name: string, email: string) {
+  const normalizedName = name.trim();
+  const normalizedEmail = email.trim().toLowerCase();
+
+  try {
+    return await findSalesforceContactIdByEmail(normalizedEmail);
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "No Salesforce Contact matched the resident email.") {
+      throw error;
+    }
+  }
+
+  const nameParts = normalizedName.split(/\s+/).filter(Boolean);
+  const lastName = nameParts.pop() || "Resident";
+  const firstName = nameParts.join(" ") || undefined;
+
+  // Contacts are "Controlled by Parent": without an Account the Contact is private and
+  // caseworkers cannot edit it, which blocks Work_Schedule__c (master-detail) inserts.
+  const accountId = await createResidentHouseholdAccount(normalizedName || lastName);
+
+  const data = await salesforceRequest<{ id?: string }>(
+    `/services/data/${SALESFORCE_API_VERSION}/sobjects/Contact`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        FirstName: firstName,
+        LastName: lastName,
+        Email: normalizedEmail,
+        AccountId: accountId,
+      }),
+    }
+  );
+
+  if (!data?.id || !isValidSalesforceContactId(data.id)) {
+    throw new SalesforceError("Salesforce did not return a valid Contact ID.", 502, data);
+  }
+
+  return data.id;
+}
+
 
 export function resolveSalesforceOwnerId(ownerId?: string | null) {
   const resolvedOwnerId = ownerId ?? process.env.SF_OWNER_ID;
@@ -48,8 +250,12 @@ export function resolveSalesforceOwnerId(ownerId?: string | null) {
 }
 
 export async function getSalesforceToken() {
+  if (cachedSalesforceToken && cachedSalesforceToken.expiresAt > Date.now()) {
+    return cachedSalesforceToken.accessToken;
+  }
+
   const response = await fetch(
-    `${getRequiredEnv("SF_LOGIN_URL")}/services/oauth2/token`,
+    `${getSalesforceLoginUrl()}/services/oauth2/token`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -71,7 +277,16 @@ export async function getSalesforceToken() {
     );
   }
 
-  return data.access_token as string;
+  const expiresInMs = Number(data.expires_in) * 1000;
+  const cacheDuration = Number.isFinite(expiresInMs) && expiresInMs > 30_000
+    ? expiresInMs - 30_000
+    : TOKEN_CACHE_FALLBACK_MS;
+  cachedSalesforceToken = {
+    accessToken: data.access_token as string,
+    expiresAt: Date.now() + cacheDuration,
+  };
+
+  return cachedSalesforceToken.accessToken;
 }
 
 async function salesforceRequest<T>(
@@ -80,7 +295,7 @@ async function salesforceRequest<T>(
 ): Promise<T> {
   const token = await getSalesforceToken();
   const response = await fetch(
-    `${getRequiredEnv("SF_INSTANCE_URL")}${path}`,
+    `${getSalesforceInstanceUrl()}${path}`,
     {
       ...init,
       headers: {
@@ -90,6 +305,10 @@ async function salesforceRequest<T>(
     }
   );
 
+  return readSalesforceResponse<T>(response);
+}
+
+async function readSalesforceResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) {
     return null as T;
   }
@@ -128,6 +347,99 @@ async function salesforceRequest<T>(
   }
 
   return data as T;
+}
+
+function encodeJwtPart(value: Record<string, string | number>) {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+async function getSalesforceJwtSession(username: string) {
+  const resolvedUsername = username.trim();
+  const normalizedUsername = resolvedUsername.toLowerCase();
+  if (!resolvedUsername) {
+    throw new Error("Assigned caseworker Salesforce username is required.");
+  }
+
+  const cachedSession = cachedSalesforceJwtSessions.get(normalizedUsername);
+  if (cachedSession && cachedSession.expiresAt > Date.now()) {
+    return cachedSession;
+  }
+
+  const privateKey = createPrivateKey({
+    key: await readFile(getRequiredEnv("SF_JWT_PRIVATE_KEY_PATH")),
+    passphrase: getRequiredEnv("SF_JWT_PRIVATE_KEY_PASSPHRASE"),
+  });
+  const unsignedAssertion = [
+    encodeJwtPart({ alg: "RS256", typ: "JWT" }),
+    encodeJwtPart({
+      iss: getRequiredEnv("SF_CLIENT_ID"),
+      sub: resolvedUsername,
+      aud: getRequiredEnv("SF_JWT_AUDIENCE"),
+      exp: Math.floor(Date.now() / 1000) + 180,
+    }),
+  ].join(".");
+  const signer = createSign("RSA-SHA256");
+  signer.update(unsignedAssertion);
+  signer.end();
+  const assertion = `${unsignedAssertion}.${signer.sign(privateKey).toString("base64url")}`;
+
+  const response = await fetch(
+    `${getSalesforceLoginUrl()}/services/oauth2/token`,
+    {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion,
+      }),
+    }
+  );
+  const data = await response.json().catch(() => null);
+
+  if (
+    !response.ok ||
+    typeof data?.access_token !== "string" ||
+    typeof data?.instance_url !== "string"
+  ) {
+    const detail = data?.error_description || data?.error || "No access token returned.";
+    throw new SalesforceError(
+      `Salesforce JWT authentication failed: ${detail}`,
+      response.status,
+      data
+    );
+  }
+
+  const expiresInMs = Number(data.expires_in) * 1000;
+  const cacheDuration = Number.isFinite(expiresInMs) && expiresInMs > 30_000
+    ? expiresInMs - 30_000
+    : JWT_TOKEN_CACHE_FALLBACK_MS;
+  const session = {
+    accessToken: data.access_token as string,
+    instanceUrl: data.instance_url.replace(/\/+$/, ""),
+    expiresAt: Date.now() + cacheDuration,
+  };
+  cachedSalesforceJwtSessions.set(normalizedUsername, session);
+
+  return session;
+}
+
+async function salesforceWorkScheduleRequest<T>(
+  username: string,
+  path: string,
+  init?: RequestInit
+): Promise<T> {
+  const session = await getSalesforceJwtSession(username);
+  const response = await fetch(`${session.instanceUrl}${path}`, {
+    ...init,
+    cache: "no-store",
+    headers: {
+      Authorization: `Bearer ${session.accessToken}`,
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  return readSalesforceResponse<T>(response);
 }
 
 export async function fetchSalesforceEventsForOwnerOnDate(
@@ -248,4 +560,157 @@ export async function deleteSalesforceEvent(eventId: string) {
     `/services/data/${SALESFORCE_API_VERSION}/sobjects/Event/${eventId}`,
     { method: "DELETE" }
   );
+}
+
+const WORK_SCHEDULE_DAYS = {
+  MON: { name: "Monday", shortName: "Mon", weekday: 1 },
+  TUE: { name: "Tuesday", shortName: "Tue", weekday: 2 },
+  WED: { name: "Wednesday", shortName: "Wed", weekday: 3 },
+  THU: { name: "Thursday", shortName: "Thur", weekday: 4 },
+  FRI: { name: "Friday", shortName: "Fri", weekday: 5 },
+  SAT: { name: "Saturday", shortName: "Sat", weekday: 6 },
+  SUN: { name: "Sunday", shortName: "Sun", weekday: 0 },
+} as const;
+
+const SALESFORCE_TRANSPORTATION: Record<string, string> = {
+  WALK: "Walk",
+  BIKE: "Bike",
+  OWN_CAR: "Own Vehicle",
+  RIDE: "Rides",
+};
+
+function formatScheduleTime(value: string) {
+  const match = /^(?:([01]\d|2[0-3])):([0-5]\d)$/.exec(value);
+  if (!match) {
+    throw new Error(`Invalid work schedule time: ${value}`);
+  }
+
+  const hour = Number(match[1]);
+  const displayHour = hour % 12 || 12;
+  const displayTime = `${displayHour}:${match[2]} ${hour < 12 ? "AM" : "PM"}`;
+
+  return { displayTime, hour, minute: match[2] };
+}
+
+function firstOccurrenceOnOrAfter(date: Date, weekday: number) {
+  const dateOnly = date.toISOString().slice(0, 10);
+  const [year, month, day] = dateOnly.split("-").map(Number);
+  const anchor = new Date(Date.UTC(year, month - 1, day));
+  const dayOffset = (weekday - anchor.getUTCDay() + 7) % 7;
+  anchor.setUTCDate(anchor.getUTCDate() + dayOffset);
+  return anchor.toISOString().slice(0, 10);
+}
+
+function nextDay(dateOnly: string) {
+  const date = new Date(`${dateOnly}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function formatSalesforceTravelTime(value: string) {
+  const formatted = value.trim().replace(/\bminutes?\b/gi, "min");
+  if (formatted.length > 10) {
+    throw new Error("Estimated travel time must be 10 characters or fewer for Salesforce (for example, '400 min').");
+  }
+  return formatted;
+}
+
+export async function createSalesforceWorkSchedule(
+  schedule: SalesforceWorkScheduleInput,
+  contactId: string,
+  salesforceUsername: string
+) {
+  if (!isValidSalesforceId(contactId)) {
+    throw new Error("Invalid Salesforce Contact ID.");
+  }
+
+  const transportation = SALESFORCE_TRANSPORTATION[schedule.transportation];
+  if (!transportation) {
+    throw new Error(`Unsupported Salesforce transportation value: ${schedule.transportation}`);
+  }
+
+  const payload: Record<string, string | boolean> = {
+    Contact__c: contactId,
+    First_Day__c: schedule.weekOf.toISOString().slice(0, 10),
+    Frequency__c: "Weekly",
+    Transportation__c: transportation,
+  };
+
+  if (schedule.employerName) payload.Employer_s__c = schedule.employerName;
+  if (schedule.employerLocation) payload.Employer_Location__c = schedule.employerLocation;
+  if (schedule.estimatedTravelTime.trim()) {
+    payload.Travel_Time__c = formatSalesforceTravelTime(schedule.estimatedTravelTime);
+  }
+  if (schedule.commentsNotes?.trim()) payload.Comments__c = schedule.commentsNotes.trim();
+
+  for (const day of schedule.days) {
+    const mapping = WORK_SCHEDULE_DAYS[day.dayOfWeek as keyof typeof WORK_SCHEDULE_DAYS];
+    if (!mapping) {
+      throw new Error(`Unsupported work schedule day: ${day.dayOfWeek}`);
+    }
+
+    const startTime = day.startTime?.trim() || null;
+    const endTime = day.endTime?.trim() || null;
+    if (Boolean(startTime) !== Boolean(endTime)) {
+      throw new Error(`${mapping.name} requires both a start and end time.`);
+    }
+
+    const isScheduled = Boolean(startTime && endTime);
+    payload[`${mapping.name}__c`] = isScheduled;
+    if (!isScheduled) continue;
+
+    const start = formatScheduleTime(startTime!);
+    const end = formatScheduleTime(endTime!);
+    const workDate = firstOccurrenceOnOrAfter(schedule.weekOf, mapping.weekday);
+    // Overnight shifts (e.g. 10 PM to 6 AM) end on the following day. Both times are
+    // validated zero-padded 24-hour "HH:MM" strings, so they compare correctly as text.
+    const endDate = endTime! < startTime! ? nextDay(workDate) : workDate;
+    payload[`${mapping.name}_Hours__c`] = `${start.displayTime} to ${end.displayTime}`;
+    payload[`${mapping.shortName}_Start__c`] = `${workDate}T${start.hour.toString().padStart(2, "0")}:${start.minute}:00-06:00`;
+    payload[`${mapping.shortName}_End__c`] = `${endDate}T${end.hour.toString().padStart(2, "0")}:${end.minute}:00-06:00`;
+  }
+
+  const fields = Object.keys(payload);
+  const query = `SELECT Id, ${fields.join(", ")} FROM Work_Schedule__c
+    WHERE Contact__c = '${contactId}'
+    AND First_Day__c = ${payload.First_Day__c}
+    AND Frequency__c = 'Weekly'`;
+  const existingRecords = await salesforceWorkScheduleRequest<{
+    records?: Record<string, unknown>[];
+  }>(
+    salesforceUsername,
+    `/services/data/${WORK_SCHEDULE_API_VERSION}/query?q=${encodeURIComponent(query)}`
+  );
+  const existingRecord = existingRecords.records?.find(record =>
+    Object.entries(payload).every(([field, expected]) => {
+      const actual = record[field];
+      if (
+        typeof expected === "string" &&
+        (field.endsWith("_Start__c") || field.endsWith("_End__c"))
+      ) {
+        return typeof actual === "string" && Date.parse(actual) === Date.parse(expected);
+      }
+      return actual === expected;
+    })
+  );
+
+  if (typeof existingRecord?.Id === "string") {
+    return existingRecord.Id;
+  }
+
+  const data = await salesforceWorkScheduleRequest<{ id?: string }>(
+    salesforceUsername,
+    `/services/data/${WORK_SCHEDULE_API_VERSION}/sobjects/Work_Schedule__c`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+
+  if (!data?.id) {
+    throw new SalesforceError("Salesforce did not return a new work schedule id.", 502, data);
+  }
+
+  return data.id;
 }
