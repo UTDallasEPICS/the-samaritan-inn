@@ -477,17 +477,21 @@ export async function createSalesforceWorkSchedule(
     throw new Error("Invalid Salesforce Contact ID.");
   }
 
-  const transportation = SALESFORCE_TRANSPORTATION[schedule.transportation];
-  if (!transportation) {
-    throw new Error(`Unsupported Salesforce transportation value: ${schedule.transportation}`);
-  }
-
-  const payload: Record<string, string | boolean> = {
+  const payload: Record<string, string | boolean | null> = {
     Contact__c: contactId,
     First_Day__c: schedule.weekOf.toISOString().slice(0, 10),
     Frequency__c: "Weekly",
-    Transportation__c: transportation,
   };
+
+  if (schedule.transportation === "NONE") {
+    payload.Transportation__c = null;
+  } else {
+    const transportation = SALESFORCE_TRANSPORTATION[schedule.transportation];
+    if (!transportation) {
+      throw new Error(`Unsupported Salesforce transportation value: ${schedule.transportation}`);
+    }
+    payload.Transportation__c = transportation;
+  }
 
   if (schedule.employerName) payload.Employer_s__c = schedule.employerName;
   if (schedule.employerLocation) payload.Employer_Location__c = schedule.employerLocation;
@@ -531,8 +535,11 @@ export async function createSalesforceWorkSchedule(
     salesforceUsername,
     `/services/data/${WORK_SCHEDULE_API_VERSION}/query?q=${encodeURIComponent(query)}`
   );
-  const existingRecord = existingRecords.records?.find(record =>
-    Object.entries(payload).every(([field, expected]) => {
+  const fieldsToMatch = Object.entries(payload).filter(
+    ([field]) => schedule.transportation !== "NONE" || field !== "Transportation__c"
+  );
+  const existingRecord = existingRecords.records?.find(record => {
+    const payloadMatches = fieldsToMatch.every(([field, expected]) => {
       const actual = record[field];
       if (
         typeof expected === "string" &&
@@ -541,10 +548,27 @@ export async function createSalesforceWorkSchedule(
         return typeof actual === "string" && Date.parse(actual) === Date.parse(expected);
       }
       return actual === expected;
-    })
-  );
+    });
+
+    return payloadMatches;
+  });
 
   if (typeof existingRecord?.Id === "string") {
+    if (
+      schedule.transportation === "NONE" &&
+      existingRecord.Transportation__c !== null &&
+      existingRecord.Transportation__c !== undefined
+    ) {
+      await salesforceWorkScheduleRequest<void>(
+        salesforceUsername,
+        `/services/data/${WORK_SCHEDULE_API_VERSION}/sobjects/Work_Schedule__c/${existingRecord.Id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ Transportation__c: null }),
+        }
+      );
+    }
     return existingRecord.Id;
   }
 
