@@ -11,6 +11,8 @@ interface DecisionPanelProps {
   currentStatus: string;
   initialComments?: string | null;
   onSubmitted: () => void;
+  /** Decision was saved but a follow-up step (Salesforce sync) didn't finish; refresh lists, keep the popup open. */
+  onSavedWithWarning?: () => void;
 }
 
 const fieldLabel = 'block text-sm font-semibold text-gray-700 mb-1';
@@ -23,16 +25,20 @@ export default function DecisionPanel({
   currentStatus,
   initialComments,
   onSubmitted,
+  onSavedWithWarning,
 }: DecisionPanelProps) {
   const { data: session } = useSession();
-  const isLocked = currentStatus !== 'PENDING';
-  const canRetrySalesforceSync = formType === 'work-schedule' && currentStatus === 'APPROVED';
+  // Tracks a decision saved in this popup even if the parent hasn't reloaded yet.
+  const [savedStatus, setSavedStatus] = useState(currentStatus);
+  const isLocked = savedStatus !== 'PENDING';
+  const canRetrySalesforceSync = formType === 'work-schedule' && savedStatus === 'APPROVED';
   const [decision, setDecision] = useState<'APPROVED' | 'DENIED' | ''>(
     isLocked ? (currentStatus as 'APPROVED' | 'DENIED') : ''
   );
   const [comments, setComments] = useState(initialComments ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const handleSubmit = async () => {
     if (!decision) {
@@ -41,6 +47,7 @@ export default function DecisionPanel({
     }
     setSubmitting(true);
     setError(null);
+    setWarning(null);
     try {
       const res = await fetch(`/api/pass/${formType}/${formId}`, {
         method: 'PATCH',
@@ -52,6 +59,13 @@ export default function DecisionPanel({
         }),
       });
       const responseBody = await res.json().catch(() => ({}));
+      if (!res.ok && responseBody.saved) {
+        // Decision is stored; only the Salesforce sync didn't happen.
+        setSavedStatus(decision);
+        setWarning(responseBody.error);
+        onSavedWithWarning?.();
+        return;
+      }
       if (!res.ok) {
         throw new Error(responseBody.detail || responseBody.error || 'Update failed');
       }
@@ -108,6 +122,11 @@ export default function DecisionPanel({
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {warning && (
+        <p className="text-sm rounded border border-yellow-400 bg-yellow-50 px-3 py-2 text-yellow-800">
+          {warning}
+        </p>
+      )}
 
       {(!isLocked || canRetrySalesforceSync) && (
         <button
