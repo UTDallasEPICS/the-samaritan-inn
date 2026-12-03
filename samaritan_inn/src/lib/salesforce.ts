@@ -261,34 +261,6 @@ export async function updateSalesforceEvent(
   );
 }
 
-// Reads Events linked to a Contact (WhoId) that start in [from, to).
-export async function fetchSalesforceEventsForContact(
-  contactId: string,
-  from: Date,
-  to: Date,
-  subjectPrefix?: string
-) {
-  if (!isValidSalesforceId(contactId)) {
-    throw new SalesforceError(`Invalid Salesforce Contact id: ${contactId}`, 400);
-  }
-
-  const subjectFilter = subjectPrefix
-    ? `AND Subject LIKE '${subjectPrefix.replace(/'/g, "\\'")}%'`
-    : "";
-  const query = `SELECT Id, Subject, StartDateTime, EndDateTime, Description, Location FROM Event
-    WHERE WhoId = '${contactId}'
-    AND StartDateTime >= ${from.toISOString()}
-    AND StartDateTime < ${to.toISOString()}
-    ${subjectFilter}
-    ORDER BY StartDateTime`;
-
-  const data = await salesforceRequest<{ records?: SalesforceEventRecord[] }>(
-    `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
-  );
-
-  return data.records ?? [];
-}
-
 const WORK_SCHEDULE_DAYS = {
   MON: { name: "Monday", shortName: "Mon", weekday: 1 },
   TUE: { name: "Tuesday", shortName: "Tue", weekday: 2 },

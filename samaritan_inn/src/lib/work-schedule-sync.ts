@@ -3,7 +3,6 @@ import { getUtcDateForTimeZone } from "@/lib/booking";
 import {
   createSalesforceEvent,
   deleteSalesforceEvent,
-  fetchSalesforceEventsForContact,
   firstOccurrenceOnOrAfter,
   isValidSalesforceId,
   SalesforceError,
@@ -56,7 +55,6 @@ export type ShiftChange = {
 export type ShiftSyncResult = {
   scheduleId: string;
   contactId: string;
-  dryRun: boolean;
   weekStart: string | null;
   created: ShiftChange[];
   updated: ShiftChange[];
@@ -145,13 +143,11 @@ function isGoneFromSalesforce(error: unknown) {
 export async function syncShiftEventsForSchedule(input: {
   scheduleId: string;
   contactId: string;
-  dryRun?: boolean;
 }): Promise<ShiftSyncResult> {
   const contactId = input.contactId.trim();
   const result: ShiftSyncResult = {
     scheduleId: input.scheduleId,
     contactId,
-    dryRun: input.dryRun ?? false,
     weekStart: null,
     created: [],
     updated: [],
@@ -216,13 +212,6 @@ export async function syncShiftEventsForSchedule(input: {
       endTime: s.endTime,
       ...(id ? { salesforceEventId: id } : {}),
     });
-
-    if (result.dryRun) {
-      result.created = toCreate.map((s) => describe(s));
-      result.updated = toUpdate.map(({ shift, row }) => describe(shift, row.salesforceEventId));
-      result.deleted = toDelete.map((row) => describe(row, row.salesforceEventId));
-      return result;
-    }
 
     const rowData = (shift: Shift, salesforceEventId: string) => ({
       startTime: shift.startTime,
@@ -302,43 +291,4 @@ export async function syncShiftEventsForSchedule(input: {
   }
 
   return result;
-}
-
-// Deletes every shift Event this app created for one resident (Salesforce and
-// local rows). Used by the test page; also the building block if denying an
-// approved schedule should remove its Events.
-export async function deleteShiftEventsForUser(userId: string) {
-  const rows = await prisma.salesforceShiftEvent.findMany({ where: { userId } });
-  const deleted: string[] = [];
-  const errors: string[] = [];
-
-  for (const row of rows) {
-    try {
-      try {
-        await deleteSalesforceEvent(row.salesforceEventId);
-      } catch (error) {
-        if (!isGoneFromSalesforce(error)) throw error;
-      }
-      await prisma.salesforceShiftEvent.delete({ where: { id: row.id } });
-      deleted.push(row.dateKey);
-    } catch (error) {
-      errors.push(`${row.dateKey}: ${errorMessage(error)}`);
-    }
-  }
-
-  return { deleted, errors };
-}
-
-// Reads back the shift Events that exist in Salesforce for a resident's week.
-export async function getShiftEventsForWeek(contactId: string, weekOf: Date) {
-  const days = getWeekDays(weekOf);
-  const from = getUtcDateForTimeZone(days[0].dateKey, 0);
-  const to = getUtcDateForTimeZone(addDays(days[0].dateKey, 7), 0);
-  const events = await fetchSalesforceEventsForContact(
-    contactId,
-    from,
-    to,
-    `${SHIFT_SUBJECT_PREFIX}:`
-  );
-  return { days, events };
 }
