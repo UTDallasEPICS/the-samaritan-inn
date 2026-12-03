@@ -87,6 +87,7 @@ export function isValidSalesforceContactId(value: string) {
   return /^003[a-zA-Z0-9]{12,15}$/.test(value);
 }
 
+// SOQL string literals escape backslashes and single quotes with a backslash.
 function escapeSoqlString(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
@@ -469,11 +470,6 @@ export type SalesforceUserRecord = {
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// SOQL string literals escape backslashes and single quotes with a backslash.
-function escapeSoqlString(value: string) {
-  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-}
 
 /**
  * Active Salesforce users matching any of the given ids or emails.
