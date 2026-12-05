@@ -52,8 +52,10 @@ prisma/**/*.db-wal
 prisma/**/*.db-shm
 dev.db
 
-# salesforce
+# salesforce JWT
 server.key
+server.crt
+server.csr
 
 # pnpm
 /.pnpm-store

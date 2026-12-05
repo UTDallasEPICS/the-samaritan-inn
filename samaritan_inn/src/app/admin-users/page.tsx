@@ -13,6 +13,129 @@ interface ManagedUser {
   email: string;
   role: Role;
   emailVerified: string | null; // set the first time they create/reset a password from an emailed link
+  salesforceContactId: string | null;
+}
+
+// Residents only: resolve and link a Salesforce Contact by Client ID or account email.
+function SalesforceContactCell({
+  user,
+  onSaved,
+}: {
+  user: ManagedUser;
+  onSaved: (contactId: string | null) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [input, setInput] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const lookup = async (request: { clientId: string } | { lookupByEmail: true } | { unlink: true }) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/users/${user.id}/salesforce`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? 'Failed to save.');
+      onSaved(data.salesforceContactId ?? null);
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <div className="space-y-1">
+        {user.salesforceContactId && (
+          <p className="text-xs text-gray-600">
+            Current Contact ID: <span className="font-mono">{user.salesforceContactId}</span>
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <label htmlFor={`salesforce-client-id-${user.id}`} className="sr-only">
+            Salesforce Client ID
+          </label>
+          <input
+            id={`salesforce-client-id-${user.id}`}
+            type="text"
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            placeholder="Resident-XXXXXXX"
+            aria-label={`Salesforce Client ID for ${user.name}`}
+            autoFocus
+            className="w-52 border border-gray-300 rounded px-2 py-1 text-gray-700"
+          />
+          <button
+            type="button"
+            onClick={() => lookup({ clientId: input.trim() })}
+            disabled={saving || !input.trim()}
+            className="text-secondary font-semibold hover:underline disabled:opacity-50"
+          >
+            {saving ? 'Looking up…' : 'Find & link'}
+          </button>
+          <button
+            type="button"
+            onClick={() => lookup({ lookupByEmail: true })}
+            disabled={saving}
+            className="text-secondary font-semibold hover:underline disabled:opacity-50"
+          >
+            Try account email
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditing(false)}
+            disabled={saving}
+            className="text-gray-500 hover:underline"
+          >
+            Cancel
+          </button>
+        </div>
+        <p className="text-xs text-gray-500">
+          Enter the resident&apos;s Salesforce Client ID, not the Contact ID.
+        </p>
+        {user.salesforceContactId && (
+          <button
+            type="button"
+            onClick={() => lookup({ unlink: true })}
+            disabled={saving}
+            className="text-xs text-gray-500 hover:underline disabled:opacity-50"
+          >
+            Unlink Contact
+          </button>
+        )}
+        {error && <p className="text-xs text-red-600">{error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      {user.salesforceContactId ? (
+        <span className="font-mono text-gray-700">{user.salesforceContactId}</span>
+      ) : (
+        <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs font-semibold text-gray-700">
+          Not linked
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          setInput('');
+          setError(null);
+          setEditing(true);
+        }}
+        className="text-secondary font-semibold hover:underline"
+      >
+        {user.salesforceContactId ? 'Edit' : 'Link'}
+      </button>
+    </div>
+  );
 }
 
 export default function AdminUsersPage() {
@@ -147,6 +270,7 @@ export default function AdminUsersPage() {
                     <th className="py-3 px-4">Email</th>
                     <th className="py-3 px-4">Role</th>
                     <th className="py-3 px-4">Email confirmed</th>
+                    <th className="py-3 px-4">Salesforce Contact</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -191,6 +315,20 @@ export default function AdminUsersPage() {
                                 {sendingId === u.id ? 'Sending…' : 'Resend setup email'}
                               </button>
                             </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {u.role === 'resident' ? (
+                            <SalesforceContactCell
+                              user={u}
+                              onSaved={contactId =>
+                                setUsers(prev =>
+                                  prev.map(x => (x.id === u.id ? { ...x, salesforceContactId: contactId } : x))
+                                )
+                              }
+                            />
+                          ) : (
+                            <span className="text-gray-400">—</span>
                           )}
                         </td>
                       </tr>

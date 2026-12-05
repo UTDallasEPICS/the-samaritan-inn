@@ -11,6 +11,7 @@ export type AddResidentResponse = {
   user: { name: string; email: string };
   tempPassword: string;
   emailSent: boolean;
+  salesforceContactSynced: boolean;
 };
 
 type AddResidentFormProps = {

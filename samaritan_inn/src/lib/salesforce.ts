@@ -1,12 +1,18 @@
 import { createPrivateKey, createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { getDayBounds } from "@/lib/booking";
+import {
+  MAX_SALESFORCE_TRAVEL_TIME_LENGTH,
+  normalizeSalesforceTravelTime,
+} from "@/lib/work-schedule-validation";
 
 const SALESFORCE_API_VERSION = "v59.0";
 const WORK_SCHEDULE_API_VERSION = "v65.0";
 const SALESFORCE_ID_PATTERN = /^[a-zA-Z0-9]{15,18}$/;
 const TOKEN_CACHE_FALLBACK_MS = 5 * 60 * 1000;
 const JWT_TOKEN_CACHE_FALLBACK_MS = 5 * 60 * 1000;
+// Every Salesforce request gives up after this long so a slow/down Salesforce can't hang the app.
+const SALESFORCE_TIMEOUT_MS = 15_000;
 
 let cachedSalesforceToken: { accessToken: string; expiresAt: number } | null = null;
 const cachedSalesforceJwtSessions = new Map<
@@ -37,15 +43,87 @@ type SalesforceWorkScheduleInput = {
   }[];
 };
 
+/**
+ * Why a Salesforce call failed, so callers can show a friendly message:
+ * - UNAVAILABLE: timed out, network error, or Salesforce returned a 5xx
+ * - USER_INACTIVE / USER_NOT_AUTHORIZED: the caseworker's Salesforce user can't be signed in as
+ * - CONFIG: the app's own Salesforce settings (env vars, server.key) are missing or rejected
+ */
+export type SalesforceErrorCode =
+  | "UNAVAILABLE"
+  | "USER_INACTIVE"
+  | "USER_NOT_AUTHORIZED"
+  | "CONFIG"
+  | "AUTH_FAILED"
+  | "REQUEST_FAILED";
+
 export class SalesforceError extends Error {
   constructor(
     message: string,
     public readonly status: number,
-    public readonly body?: unknown
+    public readonly body?: unknown,
+    public readonly code: SalesforceErrorCode = status >= 500 ? "UNAVAILABLE" : "REQUEST_FAILED"
   ) {
     super(message);
     this.name = "SalesforceError";
   }
+}
+
+function toUnavailableError(error: unknown) {
+  const timedOut =
+    error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+  return new SalesforceError(
+    timedOut ? "Salesforce took too long to respond." : "Could not reach Salesforce.",
+    503,
+    undefined,
+    "UNAVAILABLE"
+  );
+}
+
+async function salesforceFetch(url: string, init?: RequestInit) {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(SALESFORCE_TIMEOUT_MS) });
+  } catch (error) {
+    throw toUnavailableError(error);
+  }
+}
+
+// Reads a JSON body; a timeout while the body is still downloading counts as "unavailable".
+async function readJsonBody(response: Response): Promise<unknown> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    throw toUnavailableError(error);
+  }
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+// Turns Salesforce's OAuth error text into a code + plain-language message.
+function describeJwtFailure(detail: string): { code: SalesforceErrorCode; message: string } {
+  const text = detail.toLowerCase();
+  if (text.includes("inactive")) {
+    return { code: "USER_INACTIVE", message: "This caseworker's Salesforce user is deactivated." };
+  }
+  if (text.includes("approved") || text.includes("user")) {
+    return {
+      code: "USER_NOT_AUTHORIZED",
+      message:
+        "Salesforce wouldn't sign in as this caseworker. Their Salesforce email may not match a Salesforce user, or that user hasn't been approved for the app.",
+    };
+  }
+  if (text.includes("audience") || text.includes("assertion") || text.includes("client")) {
+    return {
+      code: "CONFIG",
+      message: "Salesforce rejected the app's sign-in settings. Check the SF_JWT_* values and server.key.",
+    };
+  }
+  return { code: "AUTH_FAILED", message: `Salesforce sign-in failed: ${detail}` };
 }
 
 function getRequiredEnv(name: string) {
@@ -64,19 +142,6 @@ function getSalesforceLoginUrl() {
 
 function getSalesforceInstanceUrl() {
   return (process.env.SF_INSTANCE_URL || getRequiredEnv("SF_DOMAIN_URL")).replace(/\/+$/, "");
-}
-
-function getAllowedSalesforceJwtUsernames() {
-  return new Set(
-    (process.env.SF_JWT_ALLOWED_USERNAMES || "")
-      .split(",")
-      .map(username => username.trim().toLowerCase())
-      .filter(Boolean)
-  );
-}
-
-export function isAllowedSalesforceJwtUsername(username: string) {
-  return getAllowedSalesforceJwtUsernames().has(username.trim().toLowerCase());
 }
 
 export function isValidSalesforceId(value: string) {
@@ -116,26 +181,28 @@ export async function findSalesforceContactIdByEmail(email: string) {
   return ids[0];
 }
 
-// Finds the active Salesforce user whose email matches a caseworker's app email.
-// Sandboxes append ".invalid" to user emails on refresh, so that variant is matched too.
-export async function findSalesforceUsernameByEmail(email: string) {
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail) return null;
+export async function findSalesforceContactIdByClientId(clientId: string) {
+  const normalizedClientId = clientId.trim();
+  if (!normalizedClientId) throw new Error("Salesforce Client ID is required.");
 
-  const escaped = escapeSoqlString(normalizedEmail);
-  const query =
-    `SELECT Username FROM User WHERE IsActive = true AND Email IN ('${escaped}', '${escaped}.invalid')`;
-  const data = await salesforceRequest<{ records?: Array<{ Username?: string }> }>(
+  const query = `SELECT Id FROM Contact WHERE ClientID__c = '${escapeSoqlString(normalizedClientId)}'`;
+  const data = await salesforceRequest<{ records?: Array<{ Id?: string }> }>(
     `/services/data/${SALESFORCE_API_VERSION}/query?q=${encodeURIComponent(query)}`
   );
-  const usernames = (data.records ?? [])
-    .map(record => record.Username)
-    .filter((username): username is string => Boolean(username));
+  const ids = (data.records ?? [])
+    .map(record => record.Id)
+    .filter((id): id is string => Boolean(id));
 
-  if (usernames.length > 1) {
-    throw new Error(`Multiple active Salesforce users have the email ${normalizedEmail}.`);
+  if (ids.length === 0) {
+    throw new Error("No Salesforce Contact matched that Client ID.");
   }
-  return usernames[0] ?? null;
+  if (ids.length > 1) {
+    throw new Error("Multiple Salesforce Contacts matched that Client ID.");
+  }
+  if (!isValidSalesforceContactId(ids[0])) {
+    throw new Error("Salesforce returned an invalid Contact ID.");
+  }
+  return ids[0];
 }
 
 let cachedResidentHouseholdRecordTypeId: string | null = null;
@@ -255,7 +322,7 @@ export async function getSalesforceToken() {
     return cachedSalesforceToken.accessToken;
   }
 
-  const response = await fetch(
+  const response = await salesforceFetch(
     `${getSalesforceLoginUrl()}/services/oauth2/token`,
     {
       method: "POST",
@@ -268,13 +335,16 @@ export async function getSalesforceToken() {
     }
   );
 
-  const data = await response.json();
+  const data = (await readJsonBody(response)) as
+    | { access_token?: string; expires_in?: string | number }
+    | null;
 
   if (!response.ok || !data?.access_token) {
     throw new SalesforceError(
       "Unable to authenticate with Salesforce.",
       response.status,
-      data
+      data,
+      response.status >= 500 ? "UNAVAILABLE" : "AUTH_FAILED"
     );
   }
 
@@ -295,7 +365,7 @@ async function salesforceRequest<T>(
   init?: RequestInit
 ): Promise<T> {
   const token = await getSalesforceToken();
-  const response = await fetch(
+  const response = await salesforceFetch(
     `${getSalesforceInstanceUrl()}${path}`,
     {
       ...init,
@@ -314,16 +384,7 @@ async function readSalesforceResponse<T>(response: Response): Promise<T> {
     return null as T;
   }
 
-  const text = await response.text();
-  let data: unknown = null;
-
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = text;
-    }
-  }
+  const data = await readJsonBody(response);
 
   if (!response.ok) {
     const arrayMessage =
@@ -366,25 +427,36 @@ async function getSalesforceJwtSession(username: string) {
     return cachedSession;
   }
 
-  const privateKey = createPrivateKey({
-    key: await readFile(getRequiredEnv("SF_JWT_PRIVATE_KEY_PATH")),
-    passphrase: getRequiredEnv("SF_JWT_PRIVATE_KEY_PASSPHRASE"),
-  });
-  const unsignedAssertion = [
-    encodeJwtPart({ alg: "RS256", typ: "JWT" }),
-    encodeJwtPart({
-      iss: getRequiredEnv("SF_CLIENT_ID"),
-      sub: resolvedUsername,
-      aud: getRequiredEnv("SF_JWT_AUDIENCE"),
-      exp: Math.floor(Date.now() / 1000) + 180,
-    }),
-  ].join(".");
-  const signer = createSign("RSA-SHA256");
-  signer.update(unsignedAssertion);
-  signer.end();
-  const assertion = `${unsignedAssertion}.${signer.sign(privateKey).toString("base64url")}`;
+  let assertion: string;
+  try {
+    const privateKey = createPrivateKey({
+      key: await readFile(getRequiredEnv("SF_JWT_PRIVATE_KEY_PATH")),
+      passphrase: getRequiredEnv("SF_JWT_PRIVATE_KEY_PASSPHRASE"),
+    });
+    const unsignedAssertion = [
+      encodeJwtPart({ alg: "RS256", typ: "JWT" }),
+      encodeJwtPart({
+        iss: getRequiredEnv("SF_CLIENT_ID"),
+        sub: resolvedUsername,
+        aud: getRequiredEnv("SF_JWT_AUDIENCE"),
+        exp: Math.floor(Date.now() / 1000) + 180,
+      }),
+    ].join(".");
+    const signer = createSign("RSA-SHA256");
+    signer.update(unsignedAssertion);
+    signer.end();
+    assertion = `${unsignedAssertion}.${signer.sign(privateKey).toString("base64url")}`;
+  } catch (error) {
+    // Missing env vars, missing server.key, or a wrong passphrase.
+    throw new SalesforceError(
+      `Salesforce sign-in isn't configured on this server: ${error instanceof Error ? error.message : String(error)}`,
+      500,
+      undefined,
+      "CONFIG"
+    );
+  }
 
-  const response = await fetch(
+  const response = await salesforceFetch(
     `${getSalesforceLoginUrl()}/services/oauth2/token`,
     {
       method: "POST",
@@ -396,19 +468,25 @@ async function getSalesforceJwtSession(username: string) {
       }),
     }
   );
-  const data = await response.json().catch(() => null);
+  const data = (await readJsonBody(response)) as {
+    access_token?: unknown;
+    instance_url?: unknown;
+    expires_in?: unknown;
+    error?: string;
+    error_description?: string;
+  } | null;
 
   if (
     !response.ok ||
     typeof data?.access_token !== "string" ||
     typeof data?.instance_url !== "string"
   ) {
+    if (response.status >= 500) {
+      throw new SalesforceError("Salesforce is having problems right now.", response.status, data, "UNAVAILABLE");
+    }
     const detail = data?.error_description || data?.error || "No access token returned.";
-    throw new SalesforceError(
-      `Salesforce JWT authentication failed: ${detail}`,
-      response.status,
-      data
-    );
+    const { code, message } = describeJwtFailure(detail);
+    throw new SalesforceError(message, response.status, data, code);
   }
 
   const expiresInMs = Number(data.expires_in) * 1000;
@@ -431,7 +509,7 @@ async function salesforceWorkScheduleRequest<T>(
   init?: RequestInit
 ): Promise<T> {
   const session = await getSalesforceJwtSession(username);
-  const response = await fetch(`${session.instanceUrl}${path}`, {
+  const response = await salesforceFetch(`${session.instanceUrl}${path}`, {
     ...init,
     cache: "no-store",
     headers: {
@@ -588,6 +666,7 @@ const SALESFORCE_TRANSPORTATION: Record<string, string> = {
   BIKE: "Bike",
   OWN_CAR: "Own Vehicle",
   RIDE: "Rides",
+  COMBO: "Combo",
 };
 
 function formatScheduleTime(value: string) {
@@ -619,8 +698,8 @@ function nextDay(dateOnly: string) {
 }
 
 function formatSalesforceTravelTime(value: string) {
-  const formatted = value.trim().replace(/\bminutes?\b/gi, "min");
-  if (formatted.length > 10) {
+  const formatted = normalizeSalesforceTravelTime(value);
+  if (formatted.length > MAX_SALESFORCE_TRAVEL_TIME_LENGTH) {
     throw new Error("Estimated travel time must be 10 characters or fewer for Salesforce (for example, '400 min').");
   }
   return formatted;
@@ -635,6 +714,7 @@ export async function createSalesforceWorkSchedule(
     throw new Error("Invalid Salesforce Contact ID.");
   }
 
+  const comments = schedule.commentsNotes?.trim() || null;
   const payload: Record<string, string | boolean | null> = {
     Contact__c: contactId,
     First_Day__c: schedule.weekOf.toISOString().slice(0, 10),
@@ -656,7 +736,7 @@ export async function createSalesforceWorkSchedule(
   if (schedule.estimatedTravelTime.trim()) {
     payload.Travel_Time__c = formatSalesforceTravelTime(schedule.estimatedTravelTime);
   }
-  if (schedule.commentsNotes?.trim()) payload.Comments__c = schedule.commentsNotes.trim();
+  payload.Comments__c = comments;
 
   for (const day of schedule.days) {
     const mapping = WORK_SCHEDULE_DAYS[day.dayOfWeek as keyof typeof WORK_SCHEDULE_DAYS];
@@ -697,7 +777,9 @@ export async function createSalesforceWorkSchedule(
     `/services/data/${WORK_SCHEDULE_API_VERSION}/query?q=${encodeURIComponent(query)}`
   );
   const fieldsToMatch = Object.entries(payload).filter(
-    ([field]) => schedule.transportation !== "NONE" || field !== "Transportation__c"
+    ([field]) =>
+      field !== "Comments__c" &&
+      (schedule.transportation !== "NONE" || field !== "Transportation__c")
   );
   const existingRecord = existingRecords.records?.find(record => {
     const payloadMatches = fieldsToMatch.every(([field, expected]) => {
@@ -715,18 +797,25 @@ export async function createSalesforceWorkSchedule(
   });
 
   if (typeof existingRecord?.Id === "string") {
+    const fieldsToUpdate: Record<string, string | null> = {};
+    if (existingRecord.Comments__c !== comments) {
+      fieldsToUpdate.Comments__c = comments;
+    }
     if (
       schedule.transportation === "NONE" &&
       existingRecord.Transportation__c !== null &&
       existingRecord.Transportation__c !== undefined
     ) {
+      fieldsToUpdate.Transportation__c = null;
+    }
+    if (Object.keys(fieldsToUpdate).length > 0) {
       await salesforceWorkScheduleRequest<void>(
         salesforceUsername,
         `/services/data/${WORK_SCHEDULE_API_VERSION}/sobjects/Work_Schedule__c/${existingRecord.Id}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ Transportation__c: null }),
+          body: JSON.stringify(fieldsToUpdate),
         }
       );
     }
@@ -748,4 +837,15 @@ export async function createSalesforceWorkSchedule(
   }
 
   return data.id;
+}
+
+/** A message that's safe and useful to show staff for any error thrown by this module. */
+export function describeSalesforceError(error: unknown): string {
+  if (error instanceof SalesforceError) {
+    if (error.code === "UNAVAILABLE") {
+      return "Salesforce is unavailable right now (it may be down or slow). Please try again later.";
+    }
+    return error.message;
+  }
+  return error instanceof Error ? error.message : "Unknown Salesforce error.";
 }

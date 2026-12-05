@@ -14,6 +14,7 @@ type CreatedResident = {
   email: string;
   tempPassword: string;
   emailSent: boolean;
+  salesforceContactSynced: boolean;
 };
 
 // ---- Page ------------------------------------------------------------------
@@ -23,7 +24,13 @@ export default function CreateResidentPage() {
   const [copied, setCopied] = useState(false);
 
   function handleCreated(data: AddResidentResponse) {
-    setCreated({ name: data.user.name, email: data.user.email, tempPassword: data.tempPassword, emailSent: data.emailSent });
+    setCreated({
+      name: data.user.name,
+      email: data.user.email,
+      tempPassword: data.tempPassword,
+      emailSent: data.emailSent,
+      salesforceContactSynced: data.salesforceContactSynced,
+    });
   }
 
   async function copyCredentials() {
@@ -64,6 +71,18 @@ export default function CreateResidentPage() {
             </Notice>
           )}
         </div>
+        {!created.salesforceContactSynced && (
+          <div className="mt-3">
+            <Notice tone="warn">
+              This resident&apos;s Salesforce Contact could not be synced automatically. You can
+              add their Salesforce Client ID or try their account email on the{' '}
+              <Link href="/admin-users" className="font-semibold underline">
+                Manage Users page
+              </Link>
+              .
+            </Notice>
+          </div>
+        )}
 
         <div
           id="printable-card"

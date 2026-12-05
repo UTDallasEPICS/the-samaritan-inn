@@ -4,11 +4,12 @@ import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
 import { can } from '@/lib/permissions';
 import {
   createSalesforceWorkSchedule,
+  describeSalesforceError,
   ensureContactHasResidentHousehold,
-  findSalesforceContactIdByEmail,
-  findSalesforceUsernameByEmail,
   isValidSalesforceContactId,
 } from '@/lib/salesforce';
+import { isStaffRole, normalizeSalesforceId } from '@/lib/salesforce-links';
+import { MAX_SALESFORCE_APPROVAL_COMMENTS_LENGTH } from '@/lib/work-schedule-validation';
 import type { NextRequest } from 'next/server';
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -16,13 +17,102 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const record = await prisma.workSchedule.findUnique({
       where: { id },
-      include: { days: true },
+      include: { days: true, user: { select: { salesforceContactId: true } } },
     });
     if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json(record);
+
+    const caseworker = record.assignedCaseworkerId
+      ? await prisma.user.findUnique({
+          where: { id: record.assignedCaseworkerId },
+          select: { id: true, name: true, role: true },
+        })
+      : null;
+
+    const { user, ...schedule } = record;
+    return NextResponse.json({
+      ...schedule,
+      residentSalesforceLinked: isValidSalesforceContactId(user?.salesforceContactId ?? ''),
+      // 'missing' = the ID points at a user that was deleted or is no longer staff.
+      assignedCaseworker: !record.assignedCaseworkerId
+        ? null
+        : caseworker && isStaffRole(caseworker.role)
+          ? { id: caseworker.id, name: caseworker.name }
+          : 'missing',
+    });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to fetch', detail: String(error) }, { status: 500 });
   }
+}
+
+function withoutUser<T extends { user: unknown }>(record: T): Omit<T, 'user'> {
+  const copy: Partial<T> = { ...record };
+  delete copy.user;
+  return copy as Omit<T, 'user'>;
+}
+
+type SyncTarget =
+  | { ok: true; contactId: string; username: string }
+  | { ok: false; message: string };
+
+type ScheduleForSync = {
+  id: string;
+  assignedCaseworkerId: string | null;
+  user: {
+    salesforceContactId: string | null;
+  } | null;
+};
+
+async function resolveSyncTarget(schedule: ScheduleForSync): Promise<SyncTarget> {
+  if (!schedule.user) {
+    return { ok: false, message: 'The resident account could not be found.' };
+  }
+
+  const storedContactId = normalizeSalesforceId(schedule.user.salesforceContactId);
+  const contactId =
+    storedContactId.ok && storedContactId.value && isValidSalesforceContactId(storedContactId.value)
+      ? storedContactId.value
+      : null;
+
+  if (!contactId) {
+    return {
+      ok: false,
+      message:
+        "This resident isn't linked to a Salesforce Contact. Add their Salesforce Client ID on Manage Users, then retry.",
+    };
+  }
+
+  if (!schedule.assignedCaseworkerId) {
+    return {
+      ok: false,
+      message: 'No caseworker is assigned. Choose one under "Assigned Caseworker" above.',
+    };
+  }
+
+  const caseworker = await prisma.user.findUnique({
+    where: { id: schedule.assignedCaseworkerId },
+    select: { name: true, role: true, salesforceUsername: true },
+  });
+  if (!caseworker || !isStaffRole(caseworker.role)) {
+    await prisma.workSchedule.update({
+      where: { id: schedule.id },
+      data: { assignedCaseworkerId: null },
+    });
+    return {
+      ok: false,
+      message:
+        'The assigned caseworker was removed or is no longer staff, so they were unassigned. Choose a new caseworker under "Assigned Caseworker" above.',
+    };
+  }
+
+  const username = caseworker.salesforceUsername?.trim();
+  if (!username) {
+    return {
+      ok: false,
+      message: `${caseworker.name} needs to add their Salesforce username on the Profile page.`,
+    };
+  }
+
+  return { ok: true, contactId, username };
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -40,132 +130,74 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!['APPROVED', 'DENIED', 'PENDING'].includes(status)) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
     }
+    if (commentsNotes != null && typeof commentsNotes !== 'string') {
+      return NextResponse.json({ error: 'Comments must be text.' }, { status: 400 });
+    }
+    const normalizedCommentsNotes =
+      typeof commentsNotes === 'string' ? commentsNotes.trim() : null;
+    if (
+      status === 'APPROVED' &&
+      normalizedCommentsNotes !== null &&
+      normalizedCommentsNotes.length > MAX_SALESFORCE_APPROVAL_COMMENTS_LENGTH
+    ) {
+      return NextResponse.json(
+        {
+          error: `Comments must be ${MAX_SALESFORCE_APPROVAL_COMMENTS_LENGTH} characters or fewer for Salesforce. Shorten the comment and submit the approval again.`,
+        },
+        { status: 400 }
+      );
+    }
 
-    const existing = await prisma.workSchedule.findUnique({ where: { id } });
+    const existing = await prisma.workSchedule.findUnique({ where: { id }, select: { id: true } });
     if (!existing) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
-    const shouldSyncToSalesforce = status === 'APPROVED';
-    let salesforceContactId: string | null = null;
-    let salesforceUsername: string | null = null;
 
-    if (shouldSyncToSalesforce) {
-      const resident = await prisma.user.findUnique({
-        where: { id: existing.userId },
-        select: { email: true, salesforceContactId: true },
-      });
-      if (!resident) {
-        return NextResponse.json({ error: 'Resident account could not be found.' }, { status: 400 });
-      }
-      salesforceContactId = resident.salesforceContactId?.trim() ?? null;
-      if (!salesforceContactId || !isValidSalesforceContactId(salesforceContactId)) {
-        salesforceContactId = await findSalesforceContactIdByEmail(resident.email);
-        await prisma.user.update({
-          where: { id: existing.userId },
-          data: { salesforceContactId },
-        });
-      }
-      if (!isValidSalesforceContactId(salesforceContactId)) {
-        return NextResponse.json(
-          { error: 'This resident is not linked to a valid Salesforce Contact.' },
-          { status: 400 }
-        );
-      }
-
-      if (!existing.assignedCaseworkerId) {
-        return NextResponse.json(
-          { error: 'Assign a caseworker before approving this work schedule.' },
-          { status: 400 }
-        );
-      }
-
-      const assignedCaseworker = await prisma.user.findUnique({
-        where: { id: existing.assignedCaseworkerId },
-        select: { email: true, salesforceUsername: true, role: true },
-      });
-      if (
-        !assignedCaseworker ||
-        !['admin', 'caseworker', 'lead_lifecoach'].includes(assignedCaseworker.role)
-      ) {
-        return NextResponse.json(
-          { error: 'The assigned caseworker could not be resolved to an eligible Prisma user.' },
-          { status: 400 }
-        );
-      }
-      // Use the saved Salesforce username if there is one; otherwise find the caseworker's
-      // Salesforce user by their app email and remember it for next time.
-      let assignedSalesforceUsername = assignedCaseworker.salesforceUsername?.trim() || null;
-      if (!assignedSalesforceUsername) {
-        assignedSalesforceUsername = await findSalesforceUsernameByEmail(assignedCaseworker.email);
-        if (!assignedSalesforceUsername) {
-          return NextResponse.json(
-            {
-              error: `No active Salesforce user has the email ${assignedCaseworker.email}. The caseworker's app email must match their Salesforce email.`,
-            },
-            { status: 400 }
-          );
-        }
-        const otherOwner = await prisma.user.findFirst({
-          where: { salesforceUsername: assignedSalesforceUsername, NOT: { id: existing.assignedCaseworkerId } },
-          select: { email: true },
-        });
-        if (otherOwner) {
-          return NextResponse.json(
-            {
-              error: `Salesforce user ${assignedSalesforceUsername} is already linked to another app account (${otherOwner.email}).`,
-            },
-            { status: 409 }
-          );
-        }
-        await prisma.user.update({
-          where: { id: existing.assignedCaseworkerId },
-          data: { salesforceUsername: assignedSalesforceUsername },
-        });
-      }
-      salesforceUsername = assignedSalesforceUsername;
-    }
-
+    // Save the decision first so a Salesforce problem never loses it.
     const updated = await prisma.workSchedule.update({
       where: { id },
       data: {
         status,
         adminName: adminName ?? null,
         decisionDate: new Date(),
-        commentsNotes: commentsNotes ?? null,
+        commentsNotes: normalizedCommentsNotes || null,
+      },
+      include: {
+        days: true,
+        user: { select: { salesforceContactId: true } },
       },
     });
 
-    if (shouldSyncToSalesforce) {
-      try {
-        const savedSchedule = await prisma.workSchedule.findUnique({
-          where: { id },
-          include: { days: true },
-        });
-        if (!savedSchedule) {
-          throw new Error('Approved work schedule could not be reloaded from Prisma.');
-        }
-        if (!salesforceContactId || !salesforceUsername) {
-          throw new Error('Salesforce caseworker configuration could not be resolved.');
-        }
-        await ensureContactHasResidentHousehold(salesforceContactId);
-        await createSalesforceWorkSchedule(
-          savedSchedule,
-          salesforceContactId,
-          salesforceUsername
-        );
-      } catch (error) {
-        console.error('Approved work schedule Salesforce sync failed:', error);
-        return NextResponse.json(
-          {
-            error: 'Approval was saved, but Salesforce work schedule creation failed.',
-            detail: error instanceof Error ? error.message : 'Unknown Salesforce error.',
-          },
-          { status: 502 }
-        );
-      }
+    if (status !== 'APPROVED') {
+      return NextResponse.json(withoutUser(updated));
     }
 
-    return NextResponse.json(updated);
+    const syncWarning = (message: string, httpStatus: number) =>
+      NextResponse.json(
+        { error: `Decision saved, but not sent to Salesforce. ${message}`, saved: true },
+        { status: httpStatus }
+      );
+
+    let target: SyncTarget;
+    try {
+      target = await resolveSyncTarget(updated);
+    } catch (error) {
+      console.error('Approved work schedule Salesforce target resolution failed:', error);
+      return syncWarning(`${describeSalesforceError(error)} Use "Retry Salesforce Sync" to try again.`, 502);
+    }
+    if (!target.ok) {
+      return syncWarning(target.message, 409);
+    }
+
+    try {
+      await ensureContactHasResidentHousehold(target.contactId);
+      await createSalesforceWorkSchedule(updated, target.contactId, target.username);
+    } catch (error) {
+      console.error('Approved work schedule Salesforce sync failed:', error);
+      return syncWarning(`${describeSalesforceError(error)} Use "Retry Salesforce Sync" to try again.`, 502);
+    }
+
+    return NextResponse.json(withoutUser(updated));
   } catch (error) {
     return NextResponse.json({ error: 'Failed to update', detail: String(error) }, { status: 500 });
   }

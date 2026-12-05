@@ -235,9 +235,6 @@ export default function Navigation() {
                 >
                   Logout
                 </button>
-                <div className="px-3 py-2 border-t border-blue-700 mt-2 pt-2">
-                  <span className="text-sm font-bold">Logged in as: {session.user.name}</span>
-                </div>
               </>
             ) : (
               <>

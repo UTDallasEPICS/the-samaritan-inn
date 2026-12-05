@@ -3,9 +3,15 @@
 import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import CaseworkerSelect from './CaseworkerSelect';
+import {
+  MAX_SALESFORCE_EMPLOYER_LOCATION_LENGTH,
+  MAX_SALESFORCE_EMPLOYER_NAME_LENGTH,
+  MAX_SALESFORCE_TRAVEL_TIME_LENGTH,
+  normalizeSalesforceTravelTime,
+} from '@/lib/work-schedule-validation';
 
 type EmploymentStatus = 'EMPLOYED' | 'UNEMPLOYED';
-type Transportation = 'NONE' | 'WALK' | 'BIKE' | 'OWN_CAR' | 'RIDE';
+type Transportation = 'NONE' | 'WALK' | 'BIKE' | 'OWN_CAR' | 'RIDE' | 'COMBO';
 type DayOfWeek = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN';
 
 const DAYS: DayOfWeek[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
@@ -84,6 +90,26 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
     if (form.employmentStatus === 'EMPLOYED' && !form.employerName.trim()) {
       setError('Please enter the name of your employer.');
       return;
+    }
+    if (form.employerName.length > MAX_SALESFORCE_EMPLOYER_NAME_LENGTH) {
+      setError(`Employer name must be ${MAX_SALESFORCE_EMPLOYER_NAME_LENGTH} characters or fewer.`);
+      return;
+    }
+    if (form.employerLocation.length > MAX_SALESFORCE_EMPLOYER_LOCATION_LENGTH) {
+      setError(`Employer location must be ${MAX_SALESFORCE_EMPLOYER_LOCATION_LENGTH} characters or fewer.`);
+      return;
+    }
+    if (normalizeSalesforceTravelTime(form.estimatedTravelTime).length > MAX_SALESFORCE_TRAVEL_TIME_LENGTH) {
+      setError(
+        `Estimated travel time must be ${MAX_SALESFORCE_TRAVEL_TIME_LENGTH} Salesforce characters or fewer after formatting (for example, '400 minutes' becomes '400 min').`
+      );
+      return;
+    }
+    for (const day of DAYS) {
+      if (!days[day].isOff && Boolean(days[day].startTime) !== Boolean(days[day].endTime)) {
+        setError(`Please enter both a start and end time for ${day}.`);
+        return;
+      }
     }
     if (!form.weekOf.trim()) {
       setError('Please select a week.');
@@ -199,9 +225,13 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
               type="text"
               value={form.employerName}
               onChange={e => update('employerName', e.target.value)}
+              maxLength={MAX_SALESFORCE_EMPLOYER_NAME_LENGTH}
               className={inputClass}
               required
             />
+            <p className="mt-1 text-xs text-gray-500">
+              Maximum {MAX_SALESFORCE_EMPLOYER_NAME_LENGTH} characters.
+            </p>
           </div>
 
           <div className="mb-4">
@@ -210,8 +240,12 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
               type="text"
               value={form.employerLocation}
               onChange={e => update('employerLocation', e.target.value)}
+              maxLength={MAX_SALESFORCE_EMPLOYER_LOCATION_LENGTH}
               className={inputClass}
             />
+            <p className="mt-1 text-xs text-gray-500">
+              Maximum {MAX_SALESFORCE_EMPLOYER_LOCATION_LENGTH} characters.
+            </p>
           </div>
         </>
       )}
@@ -295,6 +329,7 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
           <option value="BIKE">Bike</option>
           <option value="OWN_CAR">Own car</option>
           <option value="RIDE">Need/have a ride</option>
+          <option value="COMBO">Combo</option>
         </select>
       </div>
 
@@ -306,6 +341,12 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
           onChange={e => update('estimatedTravelTime', e.target.value)}
           className={inputClass}
         />
+        <p className="mt-1 text-xs text-gray-500">
+          Maximum {MAX_SALESFORCE_TRAVEL_TIME_LENGTH} characters after formatting. “minutes” is
+          sent as “min” (for example, “400 minutes” becomes “400 min”).
+          {' '}{normalizeSalesforceTravelTime(form.estimatedTravelTime).length}/
+          {MAX_SALESFORCE_TRAVEL_TIME_LENGTH}
+        </p>
       </div>
 
       <div className="mb-4">

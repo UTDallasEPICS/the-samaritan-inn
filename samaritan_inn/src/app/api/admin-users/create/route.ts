@@ -6,6 +6,7 @@ import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
 import { can } from '@/lib/permissions';
 import { validateResident } from '@/lib/residentValidation';
 import { sendAccountSetupEmail } from '@/lib/passwordReset';
+import { findSalesforceContactIdByEmail } from '@/lib/salesforce';
 import type { NextRequest } from 'next/server';
 
 // Skips look-alike characters (0/O, 1/l/I) so the password is easy to read out loud.
@@ -56,9 +57,21 @@ export async function POST(request: NextRequest) {
     select: { id: true, name: true, email: true },
   });
 
+  let salesforceContactSynced = false;
+  try {
+    const salesforceContactId = await findSalesforceContactIdByEmail(user.email);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { salesforceContactId },
+    });
+    salesforceContactSynced = true;
+  } catch (error) {
+    console.error(`Salesforce Contact lookup/link failed for resident ${user.id}:`, error);
+  }
+
   // Email the resident a link to choose their own password. The account is already
   // created, so a mail failure is reported to the admin instead of failing the request.
   const emailSent = await sendAccountSetupEmail(user.email, user.name);
 
-  return NextResponse.json({ user, tempPassword, emailSent }, { status: 201 });
+  return NextResponse.json({ user, tempPassword, emailSent, salesforceContactSynced }, { status: 201 });
 }
