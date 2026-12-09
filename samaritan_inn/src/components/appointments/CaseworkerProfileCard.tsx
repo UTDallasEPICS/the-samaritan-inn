@@ -59,12 +59,12 @@ export default function CaseworkerProfileCard({
     <div className="rounded-lg border-2 border-blue-600 bg-blue-50/40 p-5">
       <PersonRow name={profile.name} title={profile.title} size="lg" />
 
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
         <LockedField label="Email" value={profile.email} />
         <LockedField label="Room" value={profile.room} />
       </div>
 
-      <div className="mt-5 grid gap-4 border-t border-blue-200 pt-5 md:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-4 border-t border-blue-200 pt-5 md:grid-cols-2">
         {EDITABLE_FIELDS.map((field) => (
           <EditableProfileField
             key={field.key}

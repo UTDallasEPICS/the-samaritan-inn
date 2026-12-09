@@ -89,7 +89,7 @@ export default function DecisionPanel({
   };
 
   return (
-    <div className="flex-1 p-6 space-y-4 flex flex-col">
+    <div className="flex-1 p-4 md:p-6 space-y-4 flex flex-col">
       <div>
         <div className={fieldLabel}>Current Status</div>
         <div className={fieldValue}>{currentStatus}</div>

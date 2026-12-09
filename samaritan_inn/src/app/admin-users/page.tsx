@@ -257,7 +257,7 @@ export default function AdminUsersPage() {
             </div>
           )}
 
-          <div className="bg-white rounded-md shadow overflow-hidden">
+          <div className="bg-white rounded-md shadow overflow-x-auto">
             {loading ? (
               <p className="text-sm text-gray-400 py-6 text-center">Loading users…</p>
             ) : users.length === 0 ? (

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import DecisionPanel from './DecisionPanel';
+import { formatPickedDate } from '@/lib/dates';
 
 interface Props {
   id: string;
@@ -135,7 +136,7 @@ export default function WorkScheduleDetailModal({ id, onClose, onUpdate }: Props
       <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl mx-4 max-h-[90vh] overflow-y-auto relative">
         <div className="flex bg-primary text-white rounded-t-lg items-stretch">
           <div className="flex-1 px-6 py-4 text-xl font-bold">Work Schedule Form</div>
-          <div className="flex-1 px-6 py-4 text-xl font-bold border-l border-white/30">
+          <div className="hidden md:block flex-1 px-6 py-4 text-xl font-bold border-l border-white/30">
             Your Decision
           </div>
           <button
@@ -156,8 +157,8 @@ export default function WorkScheduleDetailModal({ id, onClose, onUpdate }: Props
             {error ?? 'Failed to load form data.'}
           </div>
         ) : (
-          <div className="flex divide-x divide-gray-200">
-            <div className="flex-1 p-6 space-y-4">
+          <div className="flex flex-col md:flex-row md:divide-x divide-gray-200">
+            <div className="flex-1 min-w-0 p-4 md:p-6 space-y-4">
               <div>
                 <div className={fieldLabel}>Resident Name</div>
                 <div className={`${fieldValue} flex items-center justify-between gap-2`}>
@@ -185,7 +186,7 @@ export default function WorkScheduleDetailModal({ id, onClose, onUpdate }: Props
               <div>
                 <div className={fieldLabel}>Week Of</div>
                 <div className={fieldValue}>
-                  {new Date(record.weekOf).toLocaleDateString()}
+                  {formatPickedDate(record.weekOf)}
                 </div>
               </div>
               <div>
@@ -245,8 +246,9 @@ export default function WorkScheduleDetailModal({ id, onClose, onUpdate }: Props
               </div>
             </div>
 
-            <div className="flex-1 flex flex-col">
-              <div className="px-6 pt-6">
+            <div className="flex-1 min-w-0 flex flex-col border-t border-gray-200 md:border-t-0">
+              <h3 className="md:hidden px-4 pt-4 text-lg font-bold text-primary">Your Decision</h3>
+              <div className="px-4 pt-4 md:px-6 md:pt-6">
                 <label htmlFor="assigned-caseworker" className={fieldLabel}>
                   Assigned Caseworker
                 </label>

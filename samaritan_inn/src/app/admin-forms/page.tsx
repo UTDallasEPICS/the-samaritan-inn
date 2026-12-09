@@ -141,7 +141,7 @@ export default function AdminPassFormPage() {
           )}
 
           {(query || statusFilter || dateFrom || dateTo) && (
-            <div className="bg-white rounded-md overflow-hidden shadow mb-6">
+            <div className="bg-white rounded-md overflow-x-auto shadow mb-6">
               {loading ? (
                 <p className="text-sm text-gray-400 py-6 text-center">Loading forms…</p>
               ) : filtered.length === 0 ? (
@@ -173,7 +173,7 @@ export default function AdminPassFormPage() {
                         <td className="py-3 px-4">
                           <button
                             onClick={() => setActiveDetail({ formKey: f.formKey, id: f.id })}
-                            className="text-sm text-secondary font-semibold hover:underline"
+                            className="whitespace-nowrap text-sm text-secondary font-semibold hover:underline"
                           >
                             View Details
                           </button>

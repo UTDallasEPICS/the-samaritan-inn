@@ -165,7 +165,7 @@ export default function EditableProfileField({
   const box = "h-11 rounded-md border bg-white px-3 text-black";
 
   return (
-    <div className={field.wide ? "md:col-span-2" : ""}>
+    <div className={field.wide ? "min-w-0 md:col-span-2" : "min-w-0"}>
       <FieldLabel htmlFor={editing ? inputId : undefined} hidden={hideLabel}>
         {field.label}
       </FieldLabel>

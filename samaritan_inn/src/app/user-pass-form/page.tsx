@@ -10,6 +10,7 @@ import PassRequestForm from '@/components/PassRequestForm';
 import StatusBadge from '@/components/StatusBadge';
 import { can } from '@/lib/permissions';
 import { getFirstName } from '@/lib/names';
+import { formatPickedDate } from '@/lib/dates';
 
 type FormType = 'work-schedule' | 'extended-curfew' | 'pass-request' | null;
 
@@ -71,7 +72,7 @@ export default function PassFormPage() {
         const workRows: ActivityRow[] = works.map((r: Record<string, string>) => ({
           formType: 'Work Schedule',
           submittedAt: r.submittedAt,
-          requestedDates: new Date(r.weekOf).toLocaleDateString(),
+          requestedDates: formatPickedDate(r.weekOf),
           caseworker: r.adminName ?? '—',
           decision: r.status ?? 'PENDING',
         }));
