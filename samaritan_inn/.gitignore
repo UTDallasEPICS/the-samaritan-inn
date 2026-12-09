@@ -12,6 +12,11 @@
 
 # testing
 /coverage
+/.next-e2e/
+/e2e/test-results/
+/e2e/report/
+/e2e/.auth/
+/prisma/e2e.db*
 
 # next.js
 /.next/
