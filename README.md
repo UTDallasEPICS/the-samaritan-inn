@@ -6,7 +6,7 @@ Samaritan Inn Scheduling App is a web application serving the residents and staf
 
 ## Table of Contents
 
-- [Features](#features)
+- [Users and Roles](#users-and-roles)
 - [Tech Stack](#tech-stack)
 - [Getting Started](#getting-started)
   - [Prerequisites](#prerequisites)
@@ -21,52 +21,31 @@ Samaritan Inn Scheduling App is a web application serving the residents and staf
 
 ---
 
-## Features
+## Users and Roles
 
-### Role-Based Access Control
+There is no public sign-up. An admin creates each account.
 
-- **Residents**
-  - View announcements posted by staff.
-  - Schedule life skills classes to enhance their personal development.
-  - Request curfew extensions.
-  - Manage their schedules using a personal calendar to organize appointments and busy times.
-- **Staff**
-  - Create, post, and schedule announcements for residents.
-  - Manage life skills classes, including scheduling and capacity limits.
-  - Deny or approve resident passes.
+| Role | What they do |
+| --- | --- |
+| **Resident** | Read announcements, sign up for classes, view resources, book appointments with an Empowerment Coach, and submit work schedule, extended curfew and pass requests. See whether each request was approved or denied. |
+| **Empowerment Coach** (`caseworker`) | Post and manage announcements, review (approve or deny) requests assigned to them, and edit their own coach profile and Salesforce username. |
+| **Lead Lifecoach** (`lead_lifecoach`) | Everything an Empowerment Coach does, plus see requests assigned to every coach. |
+| **Admin** (`admin`) | Post and manage announcements, review all requests, manage users and roles, manage the coach directory, change the Classes page Calendly link, and edit their own Salesforce username. |
 
-### Announcements Management
-
-- Staff can create, edit, and delete announcements.
-- Announcements include timestamps and author details.
-
-### Curfew Extension Requests
-
-- **Residents**
-  - Residents can request curfew extensions through the platform.
-  - Residents can see if their requests have been approved or denied by staff.
-- **Staff**
-  - Staff can approve or deny residents' requests
-  - Staff can see past forms
-
-### Authentication
-
-- Secure login and signup using NextAuth.js.
-- Role-based access for staff and residents.
-
-### Responsive Design
-
-- Optimized for both desktop and mobile devices.
+Permissions are defined in `samaritan_inn/src/lib/permissions.ts`.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** Next.js (React Framework)
-- **Backend:** Node.js with Next.js API routes
-- **Database:** SQLite with Prisma ORM
-- **Authentication:** NextAuth.js
-- **Styling:** Tailwind CSS
+- **Framework:** Next.js 15 (App Router, frontend and API routes), React 19, TypeScript
+- **Database:** SQLite, accessed through Prisma 6
+- **Authentication:** NextAuth.js 4 (email and password, JWT sessions), bcryptjs
+- **UI:** Tailwind CSS 3, Material UI 7
+- **Other packages:** nodemailer (email), date-fns (dates)
+- **Testing:** Playwright
+- **External services:** Salesforce (appointments, work schedules), Calendly (classes)
+- **Tools:** pnpm. Docker is only needed to test the production image.
 
 ---
 
@@ -74,37 +53,73 @@ Samaritan Inn Scheduling App is a web application serving the residents and staf
 
 ### Prerequisites
 
-- Node.js (v18 or higher)
-- pnpm 11 (`corepack enable` or `npm i -g pnpm@11.12.0`)
-- SQLite (comes pre-installed with Prisma)
+- Node.js 22
+- pnpm 12.14.0 (`corepack enable` picks up the version pinned in `package.json`)
+
+No database server is needed; SQLite is a local file.
 
 ### Installation
 
-1. Clone the repository:
+All commands after cloning run from `samaritan_inn/`, where `package.json` and `prisma/` live.
+
+1. Clone and install:
    ```bash
    git clone https://github.com/UTDallasEPICS/the-samaritan-inn.git
    cd the-samaritan-inn/samaritan_inn
+   pnpm install
    ```
-   All remaining commands run from `samaritan_inn/`, where `package.json` and `prisma/` live.
-2. Install dependencies:
-   - `pnpm install`
-   - (create `.env` file and add the required information)
-   - `pnpm exec prisma migrate dev`
-   - `pnpm exec prisma generate`
-3. Configure environment variables:
-   Create a `.env` file in the root directory with:
+2. Create your env file:
+   ```bash
+   cp .env.example .env
+   ```
+3. Set the required values in `.env`:
    ```env
    DATABASE_URL="file:./dev.db"
    NEXTAUTH_URL="http://localhost:3000"
-   NEXTAUTH_SECRET="your-secret-key-for-jwt-encryption"
+   NEXTAUTH_SECRET="<generate with: openssl rand -base64 32>"
    ```
-4. Start the development server:
+   Without Salesforce credentials, also set `CASEWORKER_SOURCE="local"` so coaches come from the in-app directory.
+4. Create the database and add demo accounts:
+   ```bash
+   pnpm exec prisma migrate dev
+   pnpm seed
+   ```
+5. Start the app and open `http://localhost:3000`:
    ```bash
    pnpm dev
-   # or
-   yarn dev
    ```
-5. Open your browser and navigate to `http://localhost:3000`.
+
+### Demo accounts
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | admin@example.com | admin123 |
+| Empowerment Coach | caseworker1@example.com | caseworker123 |
+| Resident | resident1@example.com | resident123 |
+
+These passwords are public. Never run `pnpm seed` against production. To create a real admin instead (password of 12+ characters):
+
+```bash
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='long-random-password' pnpm create-admin
+```
+
+### Optional settings
+
+| Variables | Needed for |
+| --- | --- |
+| `SF_LOGIN_URL`, `SF_INSTANCE_URL`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET` | Salesforce connection |
+| `NEXT_PUBLIC_SF_OWNER_1` to `_3` | Bookable coaches when `CASEWORKER_SOURCE="salesforce"` (the default) |
+| `SF_OWNER_ID`, `SF_DEFAULT_WHAT_ID` | Default calendar owner; record that new appointments link to |
+| `SF_JWT_PRIVATE_KEY_PATH`, `SF_JWT_PRIVATE_KEY_PASSPHRASE`, `SF_JWT_AUDIENCE` | Signing in to Salesforce as a coach to sync approved work schedules |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Password reset and account setup emails. Without `SMTP_HOST`, local development prints the email to the terminal. |
+| `NEXT_PUBLIC_INFLOW_URL` | The inFlow button on the home page |
+
+### Tests
+
+```bash
+pnpm test:e2e     # browser tests; see samaritan_inn/e2e/README.md
+pnpm test:auth    # login and password tests; needs `pnpm seed` and `pnpm dev` running
+```
 
 ---
 
@@ -250,10 +265,7 @@ the-samaritan-inn/
 
 ## Authentication
 
-This project uses NextAuth.js for authentication with two roles:
-
-- **Staff (Admin):** Can post and manage announcements.  
-- **Resident:** Can view announcements and request curfew extensions.
+NextAuth.js with email and password. See [Users and Roles](#users-and-roles) for what each role can do, and [Getting Started](#getting-started) for setup.
 
 ---
 
