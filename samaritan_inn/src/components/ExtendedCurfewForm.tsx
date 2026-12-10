@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import CaseworkerSelect from './CaseworkerSelect';
 import ResidentSearch from './ResidentSearch';
+import { todayISODate } from '@/lib/dates';
 
 interface ExtendedCurfewFormProps {
   onClose: () => void;
@@ -31,7 +32,7 @@ const labelClass = 'block text-sm font-medium text-gray-700 mb-1';
 export default function ExtendedCurfewForm({ onClose, residentName }: ExtendedCurfewFormProps) {
   const { data: session } = useSession();
   const [form, setForm] = useState<FormData>({
-    todayDate: new Date().toISOString().slice(0, 10),
+    todayDate: todayISODate(),
     residentName: residentName ?? '',
     assignedCaseworkerId: '',
     datesNeeded: '',

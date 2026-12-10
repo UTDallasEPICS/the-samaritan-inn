@@ -1,5 +1,5 @@
 import { test, expect, request as pwRequest, type APIRequestContext } from '@playwright/test';
-import { ACCOUNTS, apiAs, createPassRequest, userIds } from '../helpers';
+import { ACCOUNTS, apiAs, createCurfew, createPassRequest, userIds } from '../helpers';
 
 // These call the API directly, the way someone poking at the site could.
 // A failure here is a security gap, not a cosmetic one.
@@ -8,21 +8,28 @@ let anon: APIRequestContext;
 let resident: APIRequestContext;
 let ids: Record<string, string>;
 let mariasForm: string;
+let cw2Form: string;
+let maria: APIRequestContext;
+let coach: APIRequestContext;
 
 test.beforeAll(async ({ playwright }) => {
   anon = await pwRequest.newContext({ baseURL: 'http://localhost:3100' });
   resident = await apiAs(playwright, 'resident');
   const admin = await apiAs(playwright, 'admin');
-  const maria = await apiAs(playwright, 'resident2');
+  maria = await apiAs(playwright, 'resident2');
+  coach = await apiAs(playwright, 'caseworker');
   ids = await userIds(admin);
   mariasForm = (await createPassRequest(maria, {
     userId: ids[ACCOUNTS.resident2.email], residentName: ACCOUNTS.resident2.name,
     caseworkerId: ids[ACCOUNTS.caseworker.email], reason: 'Private reason for API test',
   })).id;
+  cw2Form = (await createCurfew(maria, {
+    userId: ids[ACCOUNTS.resident2.email], residentName: ACCOUNTS.resident2.name,
+    caseworkerId: ids[ACCOUNTS.caseworker2.email], reason: 'Assigned to the other coach',
+  })).id;
   await admin.dispose();
-  await maria.dispose();
 });
-test.afterAll(async () => { await anon.dispose(); await resident.dispose(); });
+test.afterAll(async () => { for (const c of [anon, resident, maria, coach]) await c.dispose(); });
 
 const denied = (s: number) => [401, 403, 404].includes(s);
 
@@ -101,10 +108,37 @@ test.describe('Signed-in resident', () => {
     expect(denied(res.status()), `got ${res.status()}`).toBe(true);
   });
 
-  test('cannot submit a form as another resident', async () => {
+  test('cannot submit a form as another resident (it is filed under the real sender)', async () => {
     const res = await resident.post('/api/pass/pass-request', {
       data: { userId: ids[ACCOUNTS.resident2.email], residentName: ACCOUNTS.resident2.name, todayDate: new Date().toISOString(), datesRequested: '2026-12-31', reason: 'impersonated', residentSignature: ACCOUNTS.resident2.name },
     });
-    expect(denied(res.status()) || res.status() === 400, `got ${res.status()}`).toBe(true);
+    if (!res.ok()) return; // refusing outright is fine too
+    const form = await res.json();
+    expect(form.userId).toBe(ids[ACCOUNTS.resident.email]);
+    expect(form.residentName).toBe(ACCOUNTS.resident.name);
+  });
+
+  test('can still open their own form by ID', async () => {
+    const res = await maria.get(`/api/pass/pass-request/${mariasForm}`);
+    expect(res.status()).toBe(200);
+  });
+});
+
+test.describe('Signed-in coach', () => {
+  test('can open a form assigned to them', async () => {
+    expect((await coach.get(`/api/pass/pass-request/${mariasForm}`)).status()).toBe(200);
+  });
+
+  test('cannot open a form assigned to another coach', async () => {
+    const res = await coach.get(`/api/pass/extended-curfew/${cw2Form}`);
+    expect(denied(res.status()), `got ${res.status()}`).toBe(true);
+  });
+});
+
+test.describe('Signed-in admin', () => {
+  test('can open any form', async ({ playwright }) => {
+    const admin = await apiAs(playwright, 'admin');
+    expect((await admin.get(`/api/pass/extended-curfew/${cw2Form}`)).status()).toBe(200);
+    await admin.dispose();
   });
 });

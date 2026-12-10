@@ -12,3 +12,14 @@
 export function formatPickedDate(value: string | Date): string {
   return new Date(value).toLocaleDateString(undefined, { timeZone: 'UTC' });
 }
+
+/**
+ * Today's date as "YYYY-MM-DD" in the user's own timezone, for pre-filling date
+ * fields. (`new Date().toISOString()` gives the UTC date, which is already
+ * tomorrow after 6 pm in Texas.)
+ */
+export function todayISODate(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}

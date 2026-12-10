@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { NextResponse } from 'next/server';
 import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
-import { requestListWhere, withAssignedCaseworkerNames } from '@/lib/requestAccess';
+import { getFormSubmitter, requestListWhere, withAssignedCaseworkerNames } from '@/lib/requestAccess';
 import {
   MAX_SALESFORCE_EMPLOYER_LOCATION_LENGTH,
   MAX_SALESFORCE_EMPLOYER_NAME_LENGTH,
@@ -32,7 +32,7 @@ function parseDayTime(value: unknown): string | null | undefined {
   return /^(?:([01]\d|2[0-3])):([0-5]\d)$/.test(time) ? time : undefined;
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -40,8 +40,6 @@ export async function POST(req: Request) {
     }
 
     const {
-      userId,
-      residentName,
       assignedCaseworkerId,
       room,
       employmentStatus,
@@ -55,9 +53,9 @@ export async function POST(req: Request) {
       days,
     } = body as Record<string, unknown>;
 
-    if (typeof userId !== 'string' || !userId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // File it under the logged-in user, never an ID or name sent by the browser.
+    const submitter = await getFormSubmitter(req);
+    if (submitter instanceof NextResponse) return submitter;
 
     if (
       !isAllowedValue(WORK_SCHEDULE_EMPLOYMENT_STATUSES, employmentStatus) ||
@@ -66,7 +64,6 @@ export async function POST(req: Request) {
       !isAllowedValue(WORK_SCHEDULE_TRANSPORTATION_VALUES, transportation) ||
       typeof residentSignature !== 'string' ||
       !residentSignature.trim() ||
-      typeof residentName !== 'string' ||
       typeof room !== 'string' ||
       typeof assignedCaseworkerId !== 'string' ||
       typeof signatureDate !== 'string'
@@ -159,8 +156,8 @@ export async function POST(req: Request) {
 
     const schedule = await prisma.workSchedule.create({
       data: {
-        userId,
-        residentName,
+        userId: submitter.id,
+        residentName: submitter.name,
         assignedCaseworkerId: assignedCaseworkerId || null,
         room: room || '',
         employmentStatus,

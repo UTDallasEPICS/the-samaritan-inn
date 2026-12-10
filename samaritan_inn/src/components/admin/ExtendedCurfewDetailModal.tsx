@@ -39,7 +39,11 @@ export default function ExtendedCurfewDetailModal({ id, onClose, onUpdate }: Pro
 
   useEffect(() => {
     fetch(`/api/pass/extended-curfew/${id}`)
-      .then(r => r.json())
+      .then(r => {
+        // A refusal (not found / not allowed) must show the error, not render as a form.
+        if (!r.ok) throw new Error();
+        return r.json();
+      })
       .then(data => setRecord(data))
       .catch(() => setError('Failed to load form data.'))
       .finally(() => setLoading(false));

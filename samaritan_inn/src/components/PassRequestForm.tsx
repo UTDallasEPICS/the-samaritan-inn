@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import CaseworkerSelect from './CaseworkerSelect';
 import ResidentSearch from './ResidentSearch';
+import { todayISODate } from '@/lib/dates';
 
 interface PassRequestFormProps {
   onClose: () => void;
@@ -35,13 +36,13 @@ export default function PassRequestForm({ onClose, residentName }: PassRequestFo
     const [form, setForm] = useState<FormData>({
       residentName: residentName ?? '',
       assignedCaseworkerId: '',
-      todayDate: new Date().toISOString().slice(0, 10),
+      todayDate: todayISODate(),
       datesRequested: '',
       reason: '',
       choreCoveredById: '',
       choreCoverageSignature: '',
       residentSignature: '',
-      signatureDate: new Date().toISOString().slice(0, 10),
+      signatureDate: todayISODate(),
     });
     
     const [isSubmitting, setIsSubmitting] = useState(false);

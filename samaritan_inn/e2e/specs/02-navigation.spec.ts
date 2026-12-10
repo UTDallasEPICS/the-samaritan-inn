@@ -105,12 +105,15 @@ test.describe('Home page', () => {
   });
 
   test('"Navigate to inFlow" opens a real inFlow address in a new tab', async ({ page }) => {
+    // Answer for the outside site so the test never calls it.
+    await page.context().route(/^https?:\/\/(?!localhost)/, route => route.fulfill({ body: 'inFlow stub' }));
     await page.goto('/');
     const popupPromise = page.waitForEvent('popup', { timeout: 5000 }).catch(() => null);
     await page.getByRole('button', { name: /Navigate to inFlow/ }).click();
     const popup = await popupPromise;
     expect(popup, 'a new tab should open').not.toBeNull();
-    expect(popup!.url(), 'NEXT_PUBLIC_INFLOW_URL must be set at build time').toMatch(/^https?:\/\/(?!localhost)/);
+    // The tab opens with noopener, so its address fills in once it starts loading.
+    await popup!.waitForURL(/^https?:\/\/(?!localhost)/, { timeout: 5000 });
   });
 
   test('landing calendar shows announcement dates', async ({ page }) => {

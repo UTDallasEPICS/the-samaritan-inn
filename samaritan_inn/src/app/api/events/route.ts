@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { getAnnouncementManager } from '@/lib/announcementAccess';
 import { prisma } from '@/lib/prisma';
 
 // GET /api/events
@@ -13,8 +14,11 @@ export async function GET() {
 }
 
 // POST /api/events
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    // Only staff who manage announcements may change events.
+    const manager = await getAnnouncementManager(req);
+    if (manager instanceof NextResponse) return manager;
     const { title, content, startDate, endDate, startTime, endTime } = await req.json();
     if (!title?.trim() || !content?.trim() || !startDate || !endDate || !startTime || !endTime) {
       return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
@@ -23,7 +27,7 @@ export async function POST(req: Request) {
       data: {
         title,
         content,
-        author: 'Admin', // ← include your author here
+        author: manager.name,
         startDate: new Date(startDate),
         endDate: new Date(endDate),
         startTime: new Date(`${startDate}T${startTime}`),

@@ -10,16 +10,22 @@ import {
 } from '@/lib/salesforce';
 import { isStaffRole, normalizeSalesforceId } from '@/lib/salesforce-links';
 import { MAX_SALESFORCE_APPROVAL_COMMENTS_LENGTH } from '@/lib/work-schedule-validation';
+import { canViewRequest } from '@/lib/requestAccess';
 import type { NextRequest } from 'next/server';
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
+    const session = await getServerSessionInfo(req);
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const record = await prisma.workSchedule.findUnique({
       where: { id },
       include: { days: true, user: { select: { salesforceContactId: true } } },
     });
-    if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    // Same people who can see it in a list; others get "Not found" so IDs can't be probed.
+    if (!record || !canViewRequest(session, record)) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
 
     const caseworker = record.assignedCaseworkerId
       ? await prisma.user.findUnique({

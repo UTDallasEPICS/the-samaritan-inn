@@ -9,6 +9,7 @@ import {
   MAX_SALESFORCE_TRAVEL_TIME_LENGTH,
   normalizeSalesforceTravelTime,
 } from '@/lib/work-schedule-validation';
+import { todayISODate } from '@/lib/dates';
 
 type EmploymentStatus = 'EMPLOYED' | 'UNEMPLOYED';
 type Transportation = 'NONE' | 'WALK' | 'BIKE' | 'OWN_CAR' | 'RIDE' | 'COMBO';
@@ -62,11 +63,11 @@ export default function WorkScheduleForm({ onClose, residentName }: WorkSchedule
     employmentStatus: 'EMPLOYED',
     employerName: '',
     employerLocation: '',
-    weekOf: new Date().toISOString().slice(0, 10),
+    weekOf: todayISODate(),
     transportation: 'NONE',
     estimatedTravelTime: '',
     residentSignature: '',
-    signatureDate: new Date().toISOString().slice(0, 10),
+    signatureDate: todayISODate(),
   });
   const [days, setDays] = useState<Record<DayOfWeek, DayEntry>>(emptyDayMap);
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -1,7 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { NextResponse } from 'next/server';
-import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
-import { can } from '@/lib/permissions';
+import { getAnnouncementManager } from '@/lib/announcementAccess';
 import type { NextRequest } from 'next/server';
 
 // Fetch all announcements
@@ -20,20 +19,16 @@ export async function GET() {
 // Create a new announcement
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSessionInfo(req);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (!can(session.role, 'MANAGE_ANNOUNCEMENTS')) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const manager = await getAnnouncementManager(req);
+    if (manager instanceof NextResponse) return manager;
 
     const body = await req.json();
-    const { title, content, author, date } = body;
+    const { title, content, date } = body;
 
     // Create a new announcement
     const announcement = await prisma.announcement.create({
-      data: { title, content, author, date },
+      // "Posted by" is the logged-in staff member's name.
+      data: { title, content, author: manager.name, date },
     });
 
     return NextResponse.json(announcement);
