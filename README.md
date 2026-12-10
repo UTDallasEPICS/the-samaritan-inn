@@ -206,12 +206,31 @@ Then edit `.env`. Only the first three settings are needed to run the app:
 | `NEXTAUTH_SECRET` | Everything | Any long random text, for example from `openssl rand -base64 32` |
 | `CASEWORKER_SOURCE` | Coach directory | `"local"` (the in-app coach list with Bookings links). `"salesforce"` turns on the older Salesforce booking flow. |
 | `SF_LOGIN_URL`, `SF_INSTANCE_URL`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET` | Salesforce lookups (Contacts, usernames) | Ask the team lead for the Sandbox values |
-| `SF_JWT_PRIVATE_KEY_PATH`, `SF_JWT_PRIVATE_KEY_PASSPHRASE`, `SF_JWT_AUDIENCE` | Sending approved work schedules to Salesforce | Ask the team lead for the key file (`server.key`, which git ignores) and passphrase |
+| `SF_JWT_PRIVATE_KEY_PATH`, `SF_JWT_PRIVATE_KEY_PASSPHRASE`, `SF_JWT_AUDIENCE` | Sending approved work schedules to Salesforce | Generate your own key and certificate (see [below](#optional-salesforce-work-schedule-sync-key)) |
 | `SF_OWNER_ID`, `NEXT_PUBLIC_SF_OWNER_1..3`, `SF_DEFAULT_WHAT_ID` | Salesforce booking mode only | Not needed when `CASEWORKER_SOURCE="local"` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Sending real emails | Leave empty locally; emails are printed in the terminal |
 | `NEXT_PUBLIC_INFLOW_URL` | Home-page inFlow button | The shelter's inFlow link. If empty, the button opens inFlow's website. |
 
 Never commit `.env`, `server.key` or `prisma/dev.db` (all are git-ignored). Share Salesforce and email secrets privately, not in group chats or the repo.
+
+#### Optional: Salesforce work-schedule sync key
+
+Only needed if you're working on sending approved work schedules to Salesforce. Everything else works without it.
+
+1. From `samaritan_inn/`, generate a private key protected by a passphrase you choose, then a certificate from that key. Replace `your-passphrase` in both commands:
+   ```bash
+   openssl genrsa -aes256 -passout pass:your-passphrase -out server.key 2048
+   openssl req -new -x509 -days 365 -key server.key -passin pass:your-passphrase -out server.crt -subj "/CN=samaritan-inn-dev"
+   ```
+2. In Salesforce Setup, open the app's **External Client App**. Under its OAuth settings, upload `server.crt` as the digital-signature certificate.
+3. In `.env`, set:
+   ```env
+   SF_JWT_PRIVATE_KEY_PATH="./server.key"
+   SF_JWT_PRIVATE_KEY_PASSPHRASE="your-passphrase"
+   SF_JWT_AUDIENCE="https://test.salesforce.com"   # https://login.salesforce.com for production
+   ```
+
+`server.key`, `server.crt` and `server.csr` are git-ignored. Never commit or share the key file.
 
 ### 4. Create the database and demo accounts
 ```bash
