@@ -1,488 +1,314 @@
-# Samaritan Inn Scheduling App
+# The Samaritan Inn Resident Portal
 
-Samaritan Inn Scheduling App is a web application serving the residents and staff of Samaritan Inn, a nonprofit homeless shelter dedicated to community support. Staff members can create, schedule, edit, and remove announcements to keep everyone informed and organized. Residents can register for life skills classes, book appointments, request curfew extensions, and manage personal schedules through an integrated calendar. In addition, residents can submit pass forms to request extended curfew or time away from the shelter. Residents can see if their requests have been approved or denied by staff. Staff can approve or deny residents' requests and see past forms. The platform leverages Next.js, Prisma, and SQLite to deliver a secure, scalable, and user-friendly experience.
+A web app for **The Samaritan Inn**, a nonprofit homeless shelter in McKinney, Texas. It replaces paper forms and word-of-mouth updates between residents and staff. Residents submit their pass, curfew and work-schedule forms, find and book their Empowerment Coach, sign up for classes and read announcements. Staff review and decide those forms, manage accounts and coaches, and post announcements. Approved work schedules are sent to the shelter's Salesforce.
 
----
-
-## Table of Contents
-
-- [Features](#features)
-- [Tech Stack](#tech-stack)
-- [Getting Started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Installation](#installation)
-- [Project Structure](#project-structure)
-- [Database Management](#database-management)
-- [Authentication](#authentication)
-- [Salesforce Integration and APIs](#salesforce-integration-and-apis)
-- [Deployment](#deployment)
-- [Contributing](#contributing)
-- [License](#license)
+Built by UT Dallas EPICS students. The current integration branch is `final-test-merging`.
 
 ---
 
-## Features
+## Contents
 
-### Role-Based Access Control
-
-- **Residents**
-  - View announcements posted by staff.
-  - Schedule life skills classes to enhance their personal development.
-  - Request curfew extensions.
-  - Manage their schedules using a personal calendar to organize appointments and busy times.
-- **Staff**
-  - Create, post, and schedule announcements for residents.
-  - Manage life skills classes, including scheduling and capacity limits.
-  - Deny or approve resident passes.
-
-### Announcements Management
-
-- Staff can create, edit, and delete announcements.
-- Announcements include timestamps and author details.
-
-### Curfew Extension Requests
-
-- **Residents**
-  - Residents can request curfew extensions through the platform.
-  - Residents can see if their requests have been approved or denied by staff.
-- **Staff**
-  - Staff can approve or deny residents' requests
-  - Staff can see past forms
-
-### Authentication
-
-- Secure login and signup using NextAuth.js.
-- Role-based access for staff and residents.
-
-### Responsive Design
-
-- Optimized for both desktop and mobile devices.
+- [Conceptual overview](#conceptual-overview)
+- [Roles](#roles)
+- [Functional requirements by page](#functional-requirements-by-page)
+- [Third-party integrations](#third-party-integrations)
+- [Tech stack](#tech-stack)
+- [Setting up the development environment](#setting-up-the-development-environment)
+- [Migration scripts and data](#migration-scripts-and-data)
+- [Deployment notes](#deployment-notes)
+- [Testing](#testing)
+- [Project layout](#project-layout)
+- [Known gaps and future work](#known-gaps-and-future-work)
 
 ---
 
-## Tech Stack
+## Conceptual overview
 
-- **Frontend:** Next.js (React Framework)
-- **Backend:** Node.js with Next.js API routes
-- **Database:** SQLite with Prisma ORM
-- **Authentication:** NextAuth.js
-- **Styling:** Tailwind CSS
+Residents of The Samaritan Inn need staff approval for things like staying out past curfew, leaving for a day or more, and working outside the shelter. Before this app, that happened on paper. Forms got lost, residents couldn't see whether a request was approved, and staff re-typed work schedules into Salesforce by hand.
 
----
+The app does four jobs:
 
-## Getting Started
-
-### Prerequisites
-
-- Node.js (v18 or higher)
-- pnpm 11 (`corepack enable` or `npm i -g pnpm@11.12.0`)
-- SQLite (comes pre-installed with Prisma)
-
-### Installation
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/UTDallasEPICS/the-samaritan-inn.git
-   cd the-samaritan-inn/samaritan_inn
-   ```
-   All remaining commands run from `samaritan_inn/`, where `package.json` and `prisma/` live.
-2. Install dependencies:
-   - `pnpm install`
-   - (create `.env` file and add the required information)
-   - `pnpm exec prisma migrate dev`
-   - `pnpm exec prisma generate`
-3. Configure environment variables:
-   Create a `.env` file in the root directory with:
-   ```env
-   DATABASE_URL="file:./dev.db"
-   NEXTAUTH_URL="http://localhost:3000"
-   NEXTAUTH_SECRET="your-secret-key-for-jwt-encryption"
-   ```
-4. Start the development server:
-   ```bash
-   pnpm dev
-   # or
-   yarn dev
-   ```
-5. Open your browser and navigate to `http://localhost:3000`.
+1. **Requests and approvals.** Residents fill in a Pass Request, Extended Curfew or Work Schedule form and pick their coach. Staff see pending forms, approve or deny them with a note, and residents see the decision in their history. An approved work schedule is created in Salesforce automatically.
+2. **Coaching appointments.** Residents find their Empowerment Coach in a searchable directory and book through the coach's Microsoft Bookings page. Coaches keep their own phone, hours and booking link up to date.
+3. **Communication.** Staff post announcements, which also appear on the home-page calendar. Residents can open the life-skills class calendar (Calendly), community resources, and the shelter's inFlow inventory system.
+4. **Accounts.** There is no public sign-up. Admins create resident accounts, and the app emails the resident a link to set their own password. Each resident account can be linked to that person's existing Salesforce Contact.
 
 ---
 
-## Project Structure
+## Roles
 
-The Next.js application lives in `samaritan_inn/`. All `pnpm` commands below are run from that directory, not the repository root.
+Roles live on `User.role`. Permissions are defined in one place, [`src/lib/permissions.ts`](samaritan_inn/src/lib/permissions.ts). Check them with `can(role, 'PERMISSION')`, on both the page and the API route.
 
-```text
-the-samaritan-inn/
-├── README.md
-├── end_of_sem_samaritan_inn.md
-├── Documentation/                     # Feature write-ups
-│   ├── NextAuth.md
-│   └── Annoucements/
-│       ├── page.md
-│       └── route.md
-└── samaritan_inn/                     # The Next.js app
-    ├── .env
-    ├── DEVELOPMENT.md
-    ├── eslint.config.mjs
-    ├── next.config.ts
-    ├── package.json
-    ├── postcss.config.mjs
-    ├── tailwind.config.ts
-    ├── tsconfig.json
-    ├── ADR-WPR-REQ/                   # Architecture decision records, weekly progress, requirements
-    ├── prisma/
-    │   ├── schema.prisma
-    │   ├── dev.db
-    │   ├── migrations/
-    │   ├── add-mock-caseworkers.js
-    │   └── add-mock-residents.js
-    ├── public/                        # logo.png and svg assets
-    └── src/
-        ├── app/
-        │   ├── favicon.ico
-        │   ├── globals.css
-        │   ├── layout.tsx
-        │   ├── page.tsx               # "/" resident home (redirects to /auth/unauthorized when signed out)
-        │   ├── admin-forms/           # Staff form review queue
-        │   │   ├── page.tsx
-        │   │   └── sorted-forms/
-        │   │       ├── pending-forms/
-        │   │       └── past-forms/
-        │   ├── announcements/
-        │   ├── appointments/          # Salesforce-backed scheduling
-        │   │   ├── calendar-form/
-        │   │   └── my-events/
-        │   ├── auth/                  # Auth-related pages
-        │   │   ├── login/
-        │   │   ├── signup/
-        │   │   └── unauthorized/
-        │   ├── classes/               # Life skills classes (Calendly embed)
-        │   ├── profile/
-        │   ├── resources/
-        │   ├── user-pass-form/        # Resident pass / curfew / work schedule submissions
-        │   └── api/
-        │       ├── announcements/     # + [id]
-        │       ├── auth/[...nextauth]/
-        │       ├── debug-session/
-        │       ├── events/            # + [id]
-        │       ├── get-available-slots/
-        │       ├── get-calendar/
-        │       ├── login/
-        │       ├── my-events/         # + [id]
-        │       ├── pass/
-        │       │   ├── extended-curfew/   # + [id]
-        │       │   ├── pass-request/      # + [id]
-        │       │   └── work-schedule/     # + [id]
-        │       ├── register/
-        │       ├── submit-event/
-        │       └── users/
-        │           ├── caseworkers/
-        │           └── residents/
-        ├── components/
-        │   ├── CaseworkerSelect.tsx
-        │   ├── ExtendedCurfewForm.tsx
-        │   ├── Fetchforms.tsx
-        │   ├── Navigation.tsx
-        │   ├── PassRequestForm.tsx
-        │   ├── ResidentSearch.tsx
-        │   ├── SidebarCalendar.jsx     # + SidebarCalendar.d.ts
-        │   ├── StatusBadge.tsx
-        │   ├── WorkScheduleForm.tsx
-        │   ├── admin/
-        │   │   ├── DecisionPanel.tsx
-        │   │   ├── ExtendedCurfewDetailModal.tsx
-        │   │   ├── PassRequestDetailModal.tsx
-        │   │   └── WorkScheduleDetailModal.tsx
-        │   └── providers/
-        │       └── SessionProvider.tsx
-        ├── lib/
-        │   ├── auth.ts
-        │   ├── authOptions.ts
-        │   ├── booking.ts              # Booking validation and business rules
-        │   ├── getServerSessionInfo.ts
-        │   ├── getServerUserId.ts
-        │   ├── prisma.ts
-        │   ├── salesforce.ts           # Shared Salesforce OAuth + REST client
-        │   └── scheduled-events.ts     # Local ScheduledEvent mirror helpers
-        └── types/
-            └── next-auth.d.ts
+| Role (stored value) | Shown as | Can do, on top of what residents can |
+| --- | --- | --- |
+| `resident` | Resident | Submit forms, see own history, book a coach, view classes, announcements and resources |
+| `caseworker` | Empowerment Coach | Review and decide forms **assigned to them**; post announcements; edit own coach profile and Salesforce username |
+| `lead_lifecoach` | Lead Lifecoach | Everything a coach can, for **every** coach's forms |
+| `admin` | Admin | Review all forms; manage users, coaches and the Classes link; post announcements |
+
+---
+
+## Functional requirements by page
+
+All pages except login and password reset require a signed-in user. Signed-out visitors are sent to the login page. The menu shows **Home, Classes, Resources, Announcements, Appointments, Pass, Profile**. Admins get a Profile dropdown with **Manage Users** and **Manage Coaches**.
+
+### Sign-in and accounts (`/auth/...`)
+- **Login** (`/auth/login`): log in with email and password. Email is case-insensitive. Wrong credentials show "Invalid email or password".
+- **Forgot password** (`/auth/forgot-password`): request a reset link by email. The page always gives the same answer, so it never reveals whether an account exists. Links work once and expire after 1 hour.
+- **Reset password** (`/auth/reset-password`): set a new password from an emailed link. This also confirms the account's email.
+- **Logout**: asks for confirmation first.
+- **Sign-up** (`/auth/signup`) is turned off and returns 404. Admins create accounts instead.
+
+### Home (`/`)
+- Welcome banner.
+- Tiles link to Appointments (the coach directory), Classes and Pass Forms.
+- A calendar marks the days that have announcements.
+- The **Navigate to inFlow** button opens the shelter's inFlow inventory in a new tab.
+
+### Pass Forms, resident side (`/user-pass-form`)
+Greets the resident by first name. Staff who open this page are sent to the staff review page instead.
+- **Work Schedule form:**
+  - Week of, room, the assigned coach, and employment status (Employed or Unemployed).
+  - When employed: employer name and location, limited to 100 and 30 characters to fit Salesforce.
+  - Transportation (none, walk, bike, own car, need/have a ride, or a combination) and travel time.
+  - Start and end time for each day, or "Off".
+  - Signature and signature date.
+- **Extended Curfew form:** dates needed, expected return time, whether it's ongoing, the reason, an optional resident who covers their chore, the assigned coach, and a signature.
+- **Pass Request form:** a date or date range, the reason, optional chore coverage, the assigned coach, and a signature.
+- Every form checks required fields before it can be sent and shows a confirmation afterwards.
+- **History table:** each submission with its type, submitted date, requested dates, reviewer and status (Pending, Approved or Denied).
+
+### Pass Forms, staff side (`/admin-forms`, `/admin-forms/sorted-forms/pending-forms`, `/admin-forms/sorted-forms/past-forms`)
+- **Who sees which forms:** coaches see forms assigned to them, while lead lifecoaches and admins see all forms.
+- **Search and filter:** search by resident name, and filter by submitted date range. A badge shows how many forms are pending.
+- **Pending and Past lists:**
+  - Both can sort by submitted date, filter by form type and alphabetize by name.
+  - Past Forms can also filter by Approved or Denied.
+- **Detail popup:**
+  - Shows the full form.
+  - Approve or Deny with an optional note. Work-schedule notes are limited to 255 characters for Salesforce.
+  - Decided forms are locked.
+- **Work schedules:**
+  - Staff can reassign a work schedule to another coach.
+  - Approving one creates or updates the resident's `Work_Schedule__c` record in Salesforce.
+  - If Salesforce can't be reached, the approval is still saved, a warning appears, and a **Retry Salesforce Sync** button lets staff try again later.
+
+### Empowerment Coaches directory (`/empowerment-coaches`)
+- Lists every coach with their title, room, phone, email and availability.
+- Search by name, title or room.
+- **Book an Appointment** opens the coach's Microsoft Bookings page in a new tab. Coaches without a link show "Online booking isn't set up for this coach yet."
+- Coaches see a **My Information →** link to their own profile.
+
+### Appointments (`/appointments`)
+- **Residents** see **My Appointments**, with a link to the coach directory and their upcoming appointments.
+- **Coaches** see **My Information**: their profile as residents see it. They can edit their phone, availability and Bookings link here; the same link can also be edited on Profile.
+
+### Classes (`/classes`)
+- Shows the life-skills class calendar from Calendly, where residents sign up.
+- Admins can change which Calendly link is shown. It's stored in the database, so it doesn't need a code change. The link is masked until **Edit** is pressed, and it must be a `calendly.com` link.
+
+### Announcements (`/announcements`)
+- Everyone can read announcements. A side calendar filters them by date.
+- Admins, coaches and lead lifecoaches can create, edit and delete them. Delete asks for confirmation. "Posted by" shows the poster's name.
+
+### Resources (`/resources`)
+- Links to The Samaritan Inn website: get help, about us, donate, events and volunteer.
+
+### Profile (`/profile`)
+- Shows name, email and role. The user can edit their own name.
+- Coaches can edit their Outlook Bookings link.
+- Staff can enter their **Salesforce username**. It's checked against active Salesforce users. Approved work schedules are created in Salesforce under this user, so the username is required for a coach's approvals to sync.
+
+### Manage Users (`/admin-users`, admins only)
+- Lists every account with a role picker. Admins can't change their own role, so the site always keeps at least one admin.
+- Shows whether each person has confirmed their email, with a **Resend setup email** button for anyone who hasn't.
+- **Salesforce Contact column:**
+  - Link a resident to their Salesforce Contact by Salesforce **Client ID** or by their account email.
+  - Change or remove the link.
+
+### Add resident (`/admin-users/create`, admins only)
+- Enter a full name and email. The app then:
+  - creates the account and shows a temporary password once, with Copy and Print buttons;
+  - emails the resident a 72-hour link to set their own password;
+  - tries to link the resident to their Salesforce Contact by email.
+- If the email or the Salesforce link fails, a warning explains what to do next.
+- Rejects an email that already has an account.
+
+### Manage Empowerment Coaches (`/admin-empowerment-coaches`, admins only)
+- Add, edit and delete coaches: name, email, title, phone, room, availability and Microsoft Bookings link.
+- Link a coach to a login account so they can edit their own details.
+- Delete asks for confirmation.
+
+---
+
+## Third-party integrations
+
+No payment, marketing CRM or outside login service is used. Logins are handled in the app with NextAuth.
+
+| Service | What it does here | Settings |
+| --- | --- | --- |
+| **Salesforce** (the shelter's case-management system) | Links each resident account to their Salesforce **Contact** (by Client ID or email). When staff approve a work schedule, the app creates a `Work_Schedule__c` record, signed in as that coach. Checks that staff usernames belong to active users. Code: `src/lib/salesforce.ts`. | `SF_*` |
+| **Microsoft Bookings / Outlook** | Each coach's booking page. The app only links to it; bookings aren't sent back. | Per coach, in the app |
+| **Calendly** | Class calendar embedded on `/classes` | Admin sets it on `/classes` |
+| **Email (SMTP, via Nodemailer)** | Password-reset and account-setup emails | `SMTP_*`, `MAIL_FROM` |
+| **inFlow Inventory** | Link only, from the home-page button | `NEXT_PUBLIC_INFLOW_URL` |
+
+Without Salesforce or email settings the rest of the app still works. Salesforce actions show an error, and in development emails are printed to the terminal. (`CASEWORKER_SOURCE="salesforce"` also turns on an older flow that books appointments as Salesforce Events.)
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Framework | Next.js 15 (App Router) with React 19 and TypeScript 5 |
+| API | Next.js route handlers in `src/app/api/` |
+| Database | SQLite through Prisma 6 (schema in `prisma/schema.prisma`) |
+| Auth | NextAuth.js v4: email and password login, JWT sessions, passwords hashed with bcryptjs |
+| UI | Tailwind CSS 3 and Material UI 7; `react-calendar` for calendars |
+| Email | Nodemailer |
+| Tests | Playwright end-to-end tests (`e2e/`) |
+| Package manager | pnpm 12, pinned in `package.json` and run through Corepack |
+| Hosting | Docker (`node:22-alpine`) on AWS, deployed by GitHub Actions |
+
+---
+
+## Setting up the development environment
+
+These steps assume Node.js (v20 or newer) and Git are installed. Run everything from the `samaritan_inn/` folder unless a step says otherwise.
+
+### 1. Get the code
+```bash
+git clone https://github.com/UTDallasEPICS/the-samaritan-inn.git
+cd the-samaritan-inn
+git switch final-test-merging
+cd samaritan_inn
+```
+If you already have the repo and are on another branch, commit or stash your changes first (`git stash`), then run `git fetch origin`, `git switch final-test-merging` and `git pull origin final-test-merging`.
+
+### 2. Install packages
+```bash
+corepack enable        # lets this project use its own pnpm version
+pnpm install
 ```
 
-### Routes at a Glance
+### 3. Fill in `.env`
+```bash
+cp .env.example .env
+```
+Then edit `.env`. Only the first three settings are needed to run the app:
 
-| Route | Who | Purpose |
+| Setting | Needed for | Value for local development |
 | --- | --- | --- |
-| `/` | Resident | Home page and entry point |
-| `/announcements` | All | View announcements; staff can create and manage them |
-| `/classes` | Resident | Life skills class signup (Calendly embed) |
-| `/resources` | Resident | Shelter resources |
-| `/user-pass-form` | Resident | Submit work schedule, extended curfew, and pass requests, plus submission history |
-| `/appointments/my-events` | Resident | Book and view caseworker appointments |
-| `/appointments/calendar-form` | Resident | Alternate booking UI for the same Salesforce flow |
-| `/admin-forms` | Staff | Review queue for resident forms |
-| `/admin-forms/sorted-forms/pending-forms` | Staff | Forms awaiting a decision |
-| `/admin-forms/sorted-forms/past-forms` | Staff | Previously decided forms |
-| `/profile` | All | Account details and sign out |
-| `/auth/login`, `/auth/signup`, `/auth/unauthorized` | Public | Authentication pages |
+| `DATABASE_URL` | Everything | `"file:./dev.db"`, which creates `prisma/dev.db` |
+| `NEXTAUTH_URL` | Everything | `"http://localhost:3000"` |
+| `NEXTAUTH_SECRET` | Everything | Any long random text, for example from `openssl rand -base64 32` |
+| `CASEWORKER_SOURCE` | Coach directory | `"local"` (the in-app coach list with Bookings links). `"salesforce"` turns on the older Salesforce booking flow. |
+| `SF_LOGIN_URL`, `SF_INSTANCE_URL`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET` | Salesforce lookups (Contacts, usernames) | Ask the team lead for the Sandbox values |
+| `SF_JWT_PRIVATE_KEY_PATH`, `SF_JWT_PRIVATE_KEY_PASSPHRASE`, `SF_JWT_AUDIENCE` | Sending approved work schedules to Salesforce | Ask the team lead for the key file (`server.key`, which git ignores) and passphrase |
+| `SF_OWNER_ID`, `NEXT_PUBLIC_SF_OWNER_1..3`, `SF_DEFAULT_WHAT_ID` | Salesforce booking mode only | Not needed when `CASEWORKER_SOURCE="local"` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Sending real emails | Leave empty locally; emails are printed in the terminal |
+| `NEXT_PUBLIC_INFLOW_URL` | Home-page inFlow button | The shelter's inFlow link. If empty, the button opens inFlow's website. |
 
-### Scripts
+Never commit `.env`, `server.key` or `prisma/dev.db` (all are git-ignored). Share Salesforce and email secrets privately, not in group chats or the repo.
 
-- `pnpm dev` – Start the development server  
-- `pnpm build` – Build for production  
-- `pnpm start` – Start the production server  
-- `pnpm lint` – Run linter  
-
----
-
-## Database Management
-
-- **Prisma Studio:**  
-  ```bash
-  pnpm exec prisma studio
-  ```
-- **Migrations:**  
-  ```bash
-  pnpm exec prisma migrate dev --name <migration_name>
-  ```
-
----
-
-## Authentication
-
-This project uses NextAuth.js for authentication with two roles:
-
-- **Staff (Admin):** Can post and manage announcements.  
-- **Resident:** Can view announcements and request curfew extensions.
-
----
-
-## Salesforce Integration and APIs
-
-The resident appointment flow is integrated with Salesforce so that scheduled appointments are created as Salesforce `Event` records and also mirrored in the local SQLite database for app-specific rules and UI rendering. In the current codebase, this Salesforce-backed flow is used by `/appointments/my-events` and `/appointments/calendar-form`. The separate `/classes` page still embeds a Calendly widget for life skills classes and is not part of the Salesforce event flow.
-
-### Overview
-
-- Frontend pages expose a fixed list of selectable calendars backed by `NEXT_PUBLIC_SF_OWNER_1`, `NEXT_PUBLIC_SF_OWNER_2`, and `NEXT_PUBLIC_SF_OWNER_3`.
-- The app checks Salesforce for existing `Event` records before offering time slots.
-- When a resident books an appointment, the app first reserves a local `Appointment`, then creates a Salesforce `Event`, then stores the returned Salesforce id in `Appointment.salesforceEventId`.
-- The app also maintains a local `ScheduledEvent` mirror so the resident-facing event list can show a caseworker label and render quickly from Prisma.
-- Salesforce authentication is server-to-server OAuth using the client credentials grant. It is not tied to the logged-in resident's Salesforce identity.
-
-### Architecture and Data Flow
-
-1. A signed-in user opens `/appointments/my-events` or `/appointments/calendar-form` and selects a caseworker calendar owner id from the frontend environment-configured list.
-2. The page calls `GET /api/get-available-slots?date=YYYY-MM-DD&ownerId=<salesforce-owner-id>`.
-3. The route validates the date and owner id, queries Salesforce `Event` records for overlapping time on that owner's calendar, and returns available 30-minute slots inside business hours.
-4. The user submits `POST /api/submit-event` with `title`, `startDate`, `endDate`, and `ownerId`.
-5. The route revalidates the interval, rechecks Salesforce for conflicts, creates a local `Appointment` reservation, creates the Salesforce `Event`, writes the returned Salesforce event id back to the appointment, and syncs the `ScheduledEvent` mirror.
-6. The resident event list calls `GET /api/my-events`, which returns appointments from the local database and refreshes any existing `ScheduledEvent` mirror rows.
-7. Deleting an event calls `DELETE /api/my-events/[id]`, which attempts to delete the Salesforce `Event`, then deletes the local mirror and local appointment row.
-
-### Salesforce Authentication
-
-The shared Salesforce client in `samaritan_inn/src/lib/salesforce.ts` uses:
-
-- `POST {SF_LOGIN_URL}/services/oauth2/token`
-- `grant_type=client_credentials`
-- `client_id={SF_CLIENT_ID}`
-- `client_secret={SF_CLIENT_SECRET}`
-
-The returned bearer token is then used for REST calls against `SF_INSTANCE_URL`. Missing Salesforce environment variables throw server-side errors. Salesforce API failures are normalized into `SalesforceError` and, for the main scheduling routes, are returned to the client as `502` responses with a generic scheduling-service error message.
-
-### API Endpoints
-
-| Endpoint | Method | Auth required | What it does | Response |
-| --- | --- | --- | --- | --- |
-| `/api/get-available-slots` | `GET` | No resident auth required for basic lookup; extra per-user limits only apply when a user session is present | Queries Salesforce `Event` records for one owner and date, then returns open 30-minute slots | `[{ start, end, label }]` or `{ error }` |
-| `/api/submit-event` | `POST` | Yes | Validates a booking, reserves a local appointment, creates a Salesforce `Event`, and stores the Salesforce id locally | `{ success: true, id }` or `{ error }` |
-| `/api/my-events` | `GET` | Yes | Returns the signed-in user's locally stored appointments and refreshes local mirror rows | `[{ id, title, startTime, endTime, caseWorker, salesforceId, createdAt }]` or `{ error }` |
-| `/api/my-events/[id]` | `DELETE` | Yes | Deletes the user's local appointment and attempts to delete the linked Salesforce `Event` | `{ success: true }` or `{ error }` |
-| `/api/get-calendar` | `GET` | No | Queries Salesforce `Event` records between `startDate` and `endDate` and maps them into a simplified array | `[{ id, title, start, end, description, location }]` |
-
-#### `GET /api/get-available-slots`
-
-Query parameters:
-
-| Name | Required | Notes |
-| --- | --- | --- |
-| `date` | Yes | Must be `YYYY-MM-DD` and within the current booking window. |
-| `ownerId` | Yes | Must resolve to a valid 15-18 character Salesforce id. If omitted, server code falls back to `SF_OWNER_ID`. |
-
-Behavior:
-
-- Calls Salesforce with a SOQL query against `Event`:
-  - `SELECT Id, Subject, StartDateTime, EndDateTime, Description, Location FROM Event WHERE StartDateTime <= <day-end> AND EndDateTime >= <day-start> AND OwnerId = '<ownerId>'`
-- Uses only overlapping event intervals to compute availability.
-- Returns 30-minute slots between `9:00 AM` and `5:00 PM` Central Time.
-- If a user session exists, the route also checks local appointment caps before returning slots.
-
-Common errors:
-
-- `400` when `date` is missing, malformed, outside the one-month window, or `ownerId` is invalid.
-- `409` when the signed-in user already has an active appointment on that Central Time date.
-- `429` when the signed-in user already has 7 active appointments.
-- `502` when Salesforce authentication or querying fails.
-
-#### `POST /api/submit-event`
-
-Request body:
-
-| Field | Required | Notes |
-| --- | --- | --- |
-| `title` | Yes | Trimmed server-side before use. |
-| `startDate` | Yes | Parsed with `new Date(...)`; must be a valid appointment start instant. |
-| `endDate` | Yes | Parsed with `new Date(...)`; must be after `startDate`. |
-| `ownerId` | Yes | Must resolve to a valid Salesforce id or the request fails. |
-| `description` | No | Supported by the API and forwarded to Salesforce if present. Current first-party forms do not send it. |
-| `location` | No | Supported by the API and forwarded to Salesforce if present. Current first-party forms do not send it. |
-
-Response shape:
-
-```json
-{ "success": true, "id": "<salesforce-event-id>" }
+### 4. Create the database and demo accounts
+```bash
+pnpm exec prisma migrate dev     # creates prisma/dev.db and applies every migration
+pnpm seed                        # adds the demo accounts below
 ```
 
-Behavior:
+### 5. Run the app
+```bash
+pnpm dev
+```
+Open http://localhost:3000 and log in with a demo account:
 
-- Requires an authenticated application user via NextAuth JWT.
-- Rechecks Salesforce availability immediately before creating the event to reduce race conditions.
-- Creates a local `Appointment` first, then creates the Salesforce `Event`, then updates the local appointment with `salesforceEventId`.
-- Syncs a local `ScheduledEvent` mirror row with the human-readable caseworker label.
-- On failure after the local reservation is created, the route cleans up by deleting the local reservation, deleting the mirror row, and deleting the Salesforce event if one was already created.
-
-Common errors:
-
-- `400` for missing required JSON fields, invalid JSON, invalid owner id, invalid date format, out-of-window bookings, invalid duration, off-boundary start times, cross-day events, same-day bookings made with less than 5 hours lead time, or events outside `9:00 AM` to `5:00 PM` Central Time.
-- `409` when the chosen interval overlaps a Salesforce `Event` or the user already has an active booking on that day.
-- `429` when the user already has 7 active appointments.
-- `502` when Salesforce token exchange, event creation, or cleanup fails.
-- `500` for unexpected server errors.
-
-#### `GET /api/my-events`
-
-Response items:
-
-| Field | Notes |
-| --- | --- |
-| `id` | Local Prisma `Appointment.id`, not the Salesforce id. |
-| `title` | Local appointment title. |
-| `startTime` / `endTime` | Stored locally as `DateTime`. |
-| `caseWorker` | Derived from the selected owner id using frontend environment-backed labels. |
-| `salesforceId` | Copied from `Appointment.salesforceEventId`. |
-| `createdAt` | Local creation timestamp. |
-
-Notes:
-
-- The route reads from Prisma, not directly from Salesforce.
-- Before returning results, it refreshes the local `ScheduledEvent` mirror for appointments that already have a Salesforce id.
-- If an owner id no longer matches one of the configured `NEXT_PUBLIC_SF_OWNER_*` values, the fallback label returned is the raw owner id string.
-
-#### `DELETE /api/my-events/[id]`
-
-Behavior:
-
-- Requires an authenticated application user.
-- Verifies that the appointment belongs to the requesting user.
-- Attempts to delete the Salesforce `Event` if `salesforceEventId` exists.
-- Deletes the local `ScheduledEvent` mirror and local `Appointment` even if the Salesforce delete call fails.
-
-Common errors:
-
-- `401` when the user is not signed in.
-- `404` when the appointment does not exist or does not belong to the user.
-
-#### `GET /api/get-calendar`
-
-Current code indicates this is a separate, older Salesforce route:
-
-- It performs its own token exchange instead of reusing `src/lib/salesforce.ts`.
-- It accepts `startDate` and `endDate` query parameters.
-- It queries Salesforce `Event` records in that date range and returns a simplified array.
-- It does not filter by `OwnerId`.
-- No current UI references to this route were found in the repository.
-- It logs the token response and Salesforce response to the server console and does not have explicit route-level error handling.
-
-### Salesforce Objects and Field Mapping
-
-The current implementation only reads and writes Salesforce `Event` records.
-
-| Salesforce field | Source in app |
-| --- | --- |
-| `Subject` | `Appointment.title` / request `title` |
-| `StartDateTime` | Request `startDate` |
-| `EndDateTime` | Request `endDate` |
-| `Description` | Request `description` when present |
-| `Location` | Request `location` when present |
-| `OwnerId` | Selected calendar owner id |
-| `WhatId` | Hardcoded to `001gK00000hBCOaQAO` during event creation |
-
-Notes:
-
-- Current code indicates `WhatId` is fixed for every created event; the repository does not explain what Salesforce record that id belongs to.
-- The app stores the returned Salesforce event id locally as `Appointment.salesforceEventId` and mirrors it again as `ScheduledEvent.salesforceId`.
-- Caseworker labels are not fetched from Salesforce. They are derived from locally configured owner ids and hardcoded labels such as `Case Worker 1`.
-
-### Local Models Used by the Integration
-
-| Local model | Purpose |
-| --- | --- |
-| `Appointment` | Source of truth inside the app for resident bookings, user ownership, booking caps, owner id, and the linked `salesforceEventId` |
-| `ScheduledEvent` | Local display mirror keyed by `appointmentId`, with a resolved caseworker label and optional `salesforceId` |
-
-The current schema also includes `Appointment.canceledAt`, but the Salesforce scheduling flow shown in this repository does not currently use that field.
-
-### Validation and Business Rules
-
-- Booking time zone is fixed to `America/Chicago`.
-- Only 30-minute and 60-minute appointments are allowed.
-- Appointments must start on the hour or half hour.
-- Appointments must start and end on the same Central Time calendar day.
-- Appointments must stay within `9:00 AM` to `5:00 PM` Central Time.
-- Same-day appointments must start at least 5 hours in the future.
-- The booking window is from today through one month ahead.
-- A user may have at most 7 active appointments.
-- A user may have only 1 active appointment per Central Time date.
-- One-hour bookings depend on two consecutive 30-minute slots being available.
-- There is no dedicated schema-validation library in this flow; validation is implemented manually in route handlers and helper functions.
-
-### Environment Variables
-
-| Variable | Required | Used for |
+| Role | Email | Password |
 | --- | --- | --- |
-| `SF_LOGIN_URL` | Yes | OAuth token endpoint base URL |
-| `SF_CLIENT_ID` | Yes | Salesforce client credentials grant |
-| `SF_CLIENT_SECRET` | Yes | Salesforce client credentials grant |
-| `SF_INSTANCE_URL` | Yes | Base URL for Salesforce REST API calls after token exchange |
-| `SF_OWNER_ID` | Optional fallback | Default owner id if an API caller omits `ownerId` |
-| `NEXT_PUBLIC_SF_OWNER_1` | Yes for current UI | Frontend-selectable calendar owner id and label mapping |
-| `NEXT_PUBLIC_SF_OWNER_2` | Yes for current UI | Frontend-selectable calendar owner id and label mapping |
-| `NEXT_PUBLIC_SF_OWNER_3` | Yes for current UI | Frontend-selectable calendar owner id and label mapping |
-| `NEXTAUTH_SECRET` | Yes | Required to authenticate application users before booking or deleting events |
+| Admin | admin@example.com | admin123 |
+| Empowerment Coach | caseworker1@example.com (also caseworker2, caseworker3) | caseworker123 |
+| Resident | resident1@example.com (also resident2) | resident123 |
 
-The root README setup example already includes `DATABASE_URL`, `NEXTAUTH_URL`, and `NEXTAUTH_SECRET`. For Salesforce-backed scheduling to work locally, the Salesforce variables above must also be present.
+- **Lead Lifecoach account:** log in as the admin, open **Manage Users**, and change any account's role.
+- **Coach profiles:** add coaches on **Manage Coaches** and link each one to a coach login. Until then, the coach directory is empty.
+- **Your own admin account** (password of at least 12 characters):
+  ```bash
+  ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' ADMIN_NAME='Your Name' pnpm run create-admin
+  ```
+- **A demo login stopped working?** Run `pnpm seed` again. It resets the demo accounts' passwords.
 
-### Local Development, Testing, and Current Limitations
+### 6. After pulling new code
+```bash
+pnpm install
+pnpm exec prisma migrate dev
+```
+Run these whenever you switch branches or pull. Branches can add packages or database tables.
 
-- Local development requires valid Salesforce credentials and reachable Salesforce org URLs; otherwise Salesforce-backed routes fail.
-- The repository includes mock user scripts at `samaritan_inn/prisma/add-mock-caseworkers.js` and `samaritan_inn/prisma/add-mock-residents.js`, but these only seed local Prisma users. They do not seed Salesforce calendars, owners, or events.
-- No automated tests, fixtures, or seed data specific to Salesforce event creation were found in the current repository.
-- `/appointments/my-events` and `/appointments/calendar-form` both implement the same Salesforce-backed scheduling UI flow.
-- `/classes` still uses a Calendly embed for life skills classes, so the app currently contains both a Salesforce-backed appointment flow and a separate legacy Calendly flow.
-- `/api/get-calendar` appears to be older or auxiliary code and is not clearly integrated into the current UI.
+### Useful commands
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | Development server on port 3000 |
+| `pnpm build` / `pnpm start` | Production build, then run it |
+| `pnpm lint` | ESLint |
+| `pnpm exec prisma studio` | Browse and edit the local database in a browser |
+| `pnpm exec prisma migrate dev --name <name>` | Create a migration after editing `schema.prisma` |
+| `pnpm test:e2e` / `pnpm test:e2e:report` | Run the end-to-end tests, then view the report |
 
-## Deployment
+---
 
-The app runs on NPTS infra (ECS on arm64, SQLite on EFS) at `samaritan-inn.npts.tech` (prod) and `samaritan-inn-stage.npts.tech` (stage).
+## Migration scripts and data
 
-- Push to the `stage` or `prod` branch. `.github/workflows/deploy.yml` builds the Docker image in `samaritan_inn/`, runs `prisma migrate deploy` through the NPTS migration Lambda, pushes to ECR, and restarts the ECS service. A failed migration never publishes an image.
-- Runtime env vars (`DATABASE_URL=file:/efs/prod.db`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `SF_*`) live in `s3://npts-env-bucket/<project>/<env>.env`, managed from the NPTS infra repo.
-- `NEXT_PUBLIC_SF_OWNER_1..3` are inlined at build time, so they are GitHub repo variables passed as Docker build args, not runtime env vars.
-- GitHub repo settings: variable `REPOSITORY` (the project name in the infra repo's `projects.auto.tfvars`), plus `ACTIONS_ROLE_ARN` and `CLUSTER_NAME` secrets if the org does not provide them.
-- The ALB health check hits `/api/health`.
+**Database migrations.** Every schema change is a Prisma migration in `prisma/migrations/`.
+- Locally, `pnpm exec prisma migrate dev` applies them.
+- On stage and prod, the deploy runs `prisma migrate deploy` through the NPTS migration Lambda before the new version goes live. If a migration fails, the deploy stops.
 
-Test the image locally before pushing:
+**Importing data from the shelter's existing system.** No bulk import is needed. The Samaritan Inn keeps its resident records in **Salesforce**, and they stay there. The app doesn't copy them. Instead:
+- Each resident gets an app account, created by an admin on **Add resident**. The app links it to the matching Salesforce Contact by email. If that fails, an admin links it on **Manage Users**, by Client ID or email.
+- Coaches are entered once on **Manage Coaches**. Each staff member enters their Salesforce username on their Profile.
+- Forms submitted in the app live in the app's own database. Only approved work schedules are written back to Salesforce.
 
+**Account and demo-data scripts** (in `prisma/`):
+
+| Script | Use |
+| --- | --- |
+| `seed.js` (`pnpm seed`) | Demo accounts for local development and stage. **Never run it on prod**: the passwords are public. |
+| `create-admin.js` (`pnpm run create-admin`) | Create or reset one real admin account. This is how the first prod admin is made. |
+| `add-mock-caseworkers.js`, `add-mock-residents.js` | Older scripts that add extra mock users locally |
+
+---
+
+## Deployment notes
+
+The app is **not** hosted on The Samaritan Inn's own servers. It runs on **AWS infrastructure managed by NPTS** (the hosting used for UT Dallas EPICS projects):
+
+| Part | Where |
+| --- | --- |
+| App | Docker container on Amazon ECS (arm64) |
+| Database | SQLite file on Amazon EFS (for example `/efs/prod.db`) |
+| Images | Amazon ECR |
+| Runtime settings | `s3://npts-env-bucket/<project>/<env>.env`, managed from the NPTS infra repo |
+| Addresses | `samaritan-inn-stage.npts.tech` (stage), `samaritan-inn.npts.tech` (prod) |
+| Health check | `/api/health` |
+
+**How a deploy happens.** Pushing to the `stage` or `prod` branch runs `.github/workflows/stage.yml` or `prod.yml`. Both call `deploy.yml`, which:
+1. builds the Docker image from `samaritan_inn/`;
+2. runs the database migrations through the NPTS Lambda (and seeds demo accounts on stage only, when the `SEED_MIGRATION` repo variable is `"true"`);
+3. pushes the image and restarts the ECS service.
+
+**Settings for stage and prod.**
+- **Runtime settings** go in the S3 env file (anything not starting with `NEXT_PUBLIC_`): `DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `CASEWORKER_SOURCE`, `SF_*`, `SMTP_*`, `MAIL_FROM`.
+- **`NEXT_PUBLIC_*` settings** are built into the page. They're GitHub Actions **variables**, passed to the Docker build: `NEXT_PUBLIC_SF_OWNER_1..3` and `NEXT_PUBLIC_INFLOW_URL`.
+- **GitHub repo setup:** variable `REPOSITORY`; secrets `ACTIONS_ROLE_ARN` and `CLUSTER_NAME` (unless the org provides them).
+
+**Before going live, confirm:**
+- `CASEWORKER_SOURCE="local"` is set in the env file. Without it, the app falls back to the older Salesforce booking mode.
+- `SMTP_*` and `MAIL_FROM` are set with a sending account from The Samaritan Inn. Until then, reset and setup emails aren't sent.
+- The Salesforce JWT key (`server.key`) and `SF_JWT_*` settings are available to the server. The Docker build doesn't include the key file, so it has to be provided separately. Without it, approved work schedules don't sync.
+- `NEXT_PUBLIC_INFLOW_URL` is set to the shelter's inFlow link.
+- The first prod admin is created with `create-admin`, not the seed.
+
+To test the production image on your own machine:
 ```bash
 cd samaritan_inn
 docker build -t samaritan-inn .
@@ -490,10 +316,46 @@ docker run --rm -p 3000:3000 --env-file .env samaritan-inn
 ```
 
 ---
-## Future requirements:
 
-1. Allow admin to add attachements to announcements and events
-2. Change curfew to more of a form and then sends admin response to user in form of email or notification
-3. Retire the legacy Calendly scheduling page (`/classes`) in favor of the Salesforce-backed scheduling flow already used by `/appointments/my-events` and `/appointments/calendar-form`
-4. User request form to fulfill order in inflow. 
+## Testing
+
+End-to-end tests in [`samaritan_inn/e2e/`](samaritan_inn/e2e/README.md) drive the real app in Chrome, as each role. They cover sign-in, navigation, all three forms, staff review, user and coach management, classes, announcements, profile, phone-width layouts, and API access rules.
+- They use their own database (`prisma/e2e.db`) and port (3100), so `pnpm dev` can keep running.
+- Salesforce and email are switched off, so nothing is created in Salesforce and no email is sent.
+
+```bash
+pnpm test:e2e
+pnpm test:e2e:report
+```
+
+`pnpm test:auth` runs an older script that tests account creation and password reset against a running dev server.
+
 ---
+
+## Project layout
+
+```text
+the-samaritan-inn/
+├── .github/workflows/        # stage / prod deploys (deploy.yml does the work)
+├── Documentation/            # older feature write-ups
+└── samaritan_inn/            # the Next.js app (run all commands here)
+    ├── prisma/               # schema, migrations, seed and admin scripts
+    ├── e2e/                  # Playwright end-to-end tests
+    ├── ADR-WPR-REQ/          # requirements matrix, decision records, progress notes
+    ├── DEVELOPMENT.md        # coding conventions and extra developer notes
+    └── src/
+        ├── app/              # pages (one folder per route) and api/ routes
+        ├── components/       # shared UI (forms, admin popups, navigation, ...)
+        └── lib/              # permissions, Salesforce client, email, dates, validation
+```
+
+---
+
+## Known gaps and future work
+
+- **Bookings aren't sent back to the app.** Residents book on Microsoft Bookings, which doesn't notify the app, so the **Upcoming Appointments** list stays empty in local mode.
+- **Retired pages still open by direct address:** `/appointments/my-events`, and `/appointments/calendar-form`, which is only used in Salesforce booking mode.
+- **Pass Forms search page:** it has no Pending/Approved/Denied filter, and the filter icon can't be opened with a keyboard.
+- **Announcements:** the page has an Events section that no button opens.
+- **Profile** shows the internal database User ID.
+- **Ideas from earlier semesters:** attachments on announcements, and notifying residents by email when a form is decided.
