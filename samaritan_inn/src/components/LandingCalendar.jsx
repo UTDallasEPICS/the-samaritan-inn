@@ -59,6 +59,13 @@ function buildMonthGrid(viewDate) {
   });
 }
 
+/**
+ * @param {{
+ *   announcements?: Array<{ id: string, title: string, content: string, date: string }>,
+ *   className?: string,
+ *   onDateSelect?: (date: string) => void
+ * }} props
+ */
 export default function LandingCalendar({
   announcements = [],
   className = '',

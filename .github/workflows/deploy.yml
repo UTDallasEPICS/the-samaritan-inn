@@ -54,6 +54,7 @@ jobs:
             NEXT_PUBLIC_SF_OWNER_1=${{ vars.NEXT_PUBLIC_SF_OWNER_1 }}
             NEXT_PUBLIC_SF_OWNER_2=${{ vars.NEXT_PUBLIC_SF_OWNER_2 }}
             NEXT_PUBLIC_SF_OWNER_3=${{ vars.NEXT_PUBLIC_SF_OWNER_3 }}
+            NEXT_PUBLIC_INFLOW_URL=${{ vars.NEXT_PUBLIC_INFLOW_URL }}
           tags: ${{ steps.login-ecr.outputs.registry }}/${{ vars.REPOSITORY }}:${{ inputs.environment }}
           cache-from: type=gha,scope=${{ inputs.environment }}
           cache-to: type=gha,mode=max,scope=${{ inputs.environment }},ignore-error=true

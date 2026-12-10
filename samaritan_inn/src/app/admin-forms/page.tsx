@@ -15,6 +15,7 @@ import TuneIcon from '@mui/icons-material/Tune';
 import Badge from '@mui/material/Badge';
 import type { FormApiKey } from '@/components/admin/DecisionPanel';
 import { can } from '@/lib/permissions';
+import { getFirstName } from '@/lib/names';
 
 type DetailTarget = { formKey: FormApiKey; id: string } | null;
 
@@ -73,11 +74,11 @@ export default function AdminPassFormPage() {
             <h1 className="text-4xl md:text-5xl font-bold text-primary mb-4">
               Pass Forms — Admin
             </h1>
-            <p className="text-lg text-[#231f20] mb-4">
-              Hi, {session?.user?.name ?? 'Admin'}
+            <p className="text-xl text-secondary font-semibold mb-4">
+              Hi {getFirstName(session?.user?.name)}
             </p>
             <Badge badgeContent={pendingCount} color="primary">
-              <span className="text-sm font-semibold text-gray-700 px-3">
+              <span className="text-lg font-semibold text-gray-700 px-3">
                 Pending Forms
               </span>
             </Badge>
@@ -140,7 +141,7 @@ export default function AdminPassFormPage() {
           )}
 
           {(query || statusFilter || dateFrom || dateTo) && (
-            <div className="bg-white rounded-md overflow-hidden shadow mb-6">
+            <div className="bg-white rounded-md overflow-x-auto shadow mb-6">
               {loading ? (
                 <p className="text-sm text-gray-400 py-6 text-center">Loading forms…</p>
               ) : filtered.length === 0 ? (
@@ -172,7 +173,7 @@ export default function AdminPassFormPage() {
                         <td className="py-3 px-4">
                           <button
                             onClick={() => setActiveDetail({ formKey: f.formKey, id: f.id })}
-                            className="text-sm text-secondary font-semibold hover:underline"
+                            className="whitespace-nowrap text-sm text-secondary font-semibold hover:underline"
                           >
                             View Details
                           </button>

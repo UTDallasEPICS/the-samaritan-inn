@@ -19,6 +19,11 @@ interface Announcement {
   date: string;
 }
 
+// Where "Navigate to inFlow" goes. Set NEXT_PUBLIC_INFLOW_URL (at build time) to
+// the shelter's own inFlow link; until then it opens inFlow's site instead of a
+// blank tab.
+const INFLOW_URL = process.env.NEXT_PUBLIC_INFLOW_URL || 'https://www.inflowinventory.com/';
+
 const HomePage = () => {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -54,7 +59,8 @@ const HomePage = () => {
 
       <Navigation />
 
-      <div className="flex-grow bg-gray-100 p-4 flex flex-col items-center">
+      {/* relative: BackgroundBubbles fills this section, not just the first screen of the window */}
+      <div className="relative flex-grow bg-gray-100 p-4 flex flex-col items-center">
 
         <BackgroundBubbles />
 
@@ -73,7 +79,7 @@ const HomePage = () => {
             <button
               type="button"
               onClick={() => {
-                window.open(process.env.NEXT_PUBLIC_INFLOW_URL, '_blank');
+                window.open(INFLOW_URL, '_blank', 'noopener,noreferrer');
               }}
               style={{
                 width: '270.5px',
@@ -147,7 +153,7 @@ const HomePage = () => {
                 View and schedule appointments!
               </p>
               <Link
-                href="/appointments/my-events"
+                href="/empowerment-coaches"
                 className="inline-block bg-[#0caebb] text-white py-2 px-6 rounded-md hover:bg-[#29abe2] transition duration-300"
               >
                 View

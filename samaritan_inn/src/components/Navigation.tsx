@@ -16,7 +16,10 @@ export default function Navigation() {
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const canManageUsers = can(session?.user?.role, 'MANAGE_USERS');
-  const inProfileSection = pathname === '/profile' || pathname === '/admin-users';
+  const canManageCoaches = can(session?.user?.role, 'MANAGE_COACH_ACCOUNTS');
+  // Admin pages live in the Profile dropdown instead of the main nav.
+  const hasAdminMenu = canManageUsers || canManageCoaches;
+  const inProfileSection = ['/profile', '/admin-users', '/admin-empowerment-coaches'].includes(pathname);
 
   // Close the profile dropdown on outside click or Escape
   useEffect(() => {
@@ -43,10 +46,12 @@ export default function Navigation() {
   const linkClass = (path: string, mobile = false) =>
     `${mobile ? 'block w-full' : ''} px-3 py-2 rounded-md font-bold hover:bg-[#29abe2] ${pathname === path ? 'bg-[#29abe2]' : ''}`;
 
-  const handleLogoutConfirm = () => {
-    setShowLogoutConfirm(false);
-    signOut({ callbackUrl: '/auth/login' });
-  };
+  // The "Appointments" menu item links to the Empowerment Coaches page, and
+  // stays highlighted on My Appointments, which is linked from there.
+  const coachesLinkClass = (mobile = false) =>
+    pathname.startsWith('/appointments')
+      ? linkClass(pathname, mobile)
+      : linkClass('/empowerment-coaches', mobile);
 
   return (
     <>
@@ -73,10 +78,10 @@ export default function Navigation() {
             <Link href="/resources" className={linkClass('/resources')}>Resources</Link>
             <Link href="/announcements" className={linkClass('/announcements')}>Announcements</Link>
             <Link href="/user-pass-form" className={linkClass('/user-pass-form')}>Pass</Link>
-            <Link href="/appointments/my-events" className={linkClass('/appointments/my-events')}>Appointments</Link>
+            <Link href="/empowerment-coaches" className={coachesLinkClass()}>Appointments</Link>
             {status === 'authenticated' ? (
               <>
-                {canManageUsers ? (
+                {hasAdminMenu ? (
                   <div className="relative" ref={profileMenuRef}>
                     <button
                       onClick={() => setIsProfileMenuOpen(open => !open)}
@@ -108,14 +113,26 @@ export default function Navigation() {
                         >
                           My Profile
                         </Link>
-                        <Link
-                          href="/admin-users"
-                          role="menuitem"
-                          onClick={() => setIsProfileMenuOpen(false)}
-                          className={`block px-4 py-2 font-bold text-[#00167c] hover:bg-gray-100 ${pathname === '/admin-users' ? 'bg-gray-100' : ''}`}
-                        >
-                          Manage Users
-                        </Link>
+                        {canManageUsers && (
+                          <Link
+                            href="/admin-users"
+                            role="menuitem"
+                            onClick={() => setIsProfileMenuOpen(false)}
+                            className={`block px-4 py-2 font-bold text-[#00167c] hover:bg-gray-100 ${pathname === '/admin-users' ? 'bg-gray-100' : ''}`}
+                          >
+                            Manage Users
+                          </Link>
+                        )}
+                        {canManageCoaches && (
+                          <Link
+                            href="/admin-empowerment-coaches"
+                            role="menuitem"
+                            onClick={() => setIsProfileMenuOpen(false)}
+                            className={`block px-4 py-2 font-bold text-[#00167c] hover:bg-gray-100 ${pathname === '/admin-empowerment-coaches' ? 'bg-gray-100' : ''}`}
+                          >
+                            Manage Coaches
+                          </Link>
+                        )}
                       </div>
                     )}
                   </div>
@@ -175,11 +192,11 @@ export default function Navigation() {
             <Link href="/classes" className={linkClass('/classes', true)} onClick={() => setIsMenuOpen(false)}>Classes</Link>
             <Link href="/resources" className={linkClass('/resources', true)} onClick={() => setIsMenuOpen(false)}>Resources</Link>
             <Link href="/announcements" className={linkClass('/announcements', true)} onClick={() => setIsMenuOpen(false)}>Announcements</Link>
-            <Link href="/appointments/my-events" className={linkClass('/appointments/my-events', true)} onClick={() => setIsMenuOpen(false)}>Schedule Event</Link>
+            <Link href="/empowerment-coaches" className={coachesLinkClass(true)} onClick={() => setIsMenuOpen(false)}>Appointments</Link>
             <Link href="/user-pass-form" className={linkClass('/user-pass-form', true)} onClick={() => setIsMenuOpen(false)}>Pass</Link>
             {status === 'authenticated' ? (
               <>
-                {canManageUsers ? (
+                {hasAdminMenu ? (
                   <>
                     <button
                       onClick={() => setIsMobileProfileOpen(open => !open)}
@@ -200,7 +217,12 @@ export default function Navigation() {
                     {isMobileProfileOpen && (
                       <>
                         <Link href="/profile" className={`${linkClass('/profile', true)} pl-8`} onClick={() => setIsMenuOpen(false)}>My Profile</Link>
-                        <Link href="/admin-users" className={`${linkClass('/admin-users', true)} pl-8`} onClick={() => setIsMenuOpen(false)}>Manage Users</Link>
+                        {canManageUsers && (
+                          <Link href="/admin-users" className={`${linkClass('/admin-users', true)} pl-8`} onClick={() => setIsMenuOpen(false)}>Manage Users</Link>
+                        )}
+                        {canManageCoaches && (
+                          <Link href="/admin-empowerment-coaches" className={`${linkClass('/admin-empowerment-coaches', true)} pl-8`} onClick={() => setIsMenuOpen(false)}>Manage Coaches</Link>
+                        )}
                       </>
                     )}
                   </>
@@ -213,15 +235,11 @@ export default function Navigation() {
                 >
                   Logout
                 </button>
-                <div className="px-3 py-2 border-t border-blue-700 mt-2 pt-2">
-                  <span className="text-sm font-bold">Logged in as: {session.user.name}</span>
-                </div>
               </>
             ) : (
               <>
                 <Link href="/profile" className={linkClass('/profile', true)} onClick={() => setIsMenuOpen(false)}>Profile</Link>
                 <Link href="/auth/login" className={linkClass('/auth/login', true)} onClick={() => setIsMenuOpen(false)}>Login</Link>
-                {/* <Link href="/auth/signup" className={`block w-full text-left px-3 py-2 rounded-md font-bold bg-green-500 hover:bg-green-600`} onClick={() => setIsMenuOpen(false)}>Sign Up</Link> */}
               </>
             )}
           </div>

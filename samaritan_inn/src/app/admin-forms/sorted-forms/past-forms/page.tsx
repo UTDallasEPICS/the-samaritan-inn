@@ -100,7 +100,13 @@ export default function PastFormsPage() {
             </div>
           )}
 
-          <div className="bg-white rounded-md shadow">
+          {/* On phones the table scrolls sideways. The header filter menus open inside
+              that scroll box, so it gets extra height while a menu is open. */}
+          <div
+            className={`bg-white rounded-md shadow overflow-x-auto md:overflow-visible ${
+              showNameFilter || showFormTypeFilter || showStatusFilter ? 'min-h-56' : ''
+            }`}
+          >
             {loading ? (
               <p className="text-sm text-gray-400 py-6 text-center">Loading forms…</p>
             ) : past.length === 0 ? (
@@ -222,7 +228,7 @@ export default function PastFormsPage() {
                       <td className="py-3 px-4">
                         <button
                           onClick={() => setActiveDetail({ formKey: f.formKey, id: f.id })}
-                          className="text-sm text-secondary font-semibold hover:underline"
+                          className="whitespace-nowrap text-sm text-secondary font-semibold hover:underline"
                         >
                           View Details
                         </button>
