@@ -161,6 +161,7 @@ Without Salesforce or email settings the rest of the app still works. Salesforce
 
 | Layer | Technology |
 | --- | --- |
+| Runtime | Node.js 22 |
 | Framework | Next.js 15 (App Router) with React 19 and TypeScript 5 |
 | API | Next.js route handlers in `src/app/api/` |
 | Database | SQLite through Prisma 6 (schema in `prisma/schema.prisma`) |
@@ -175,7 +176,7 @@ Without Salesforce or email settings the rest of the app still works. Salesforce
 
 ## Setting up the development environment
 
-These steps assume Node.js (v20 or newer) and Git are installed. Run everything from the `samaritan_inn/` folder unless a step says otherwise.
+These steps assume Node.js 22 (the version our Docker image uses; 20 or newer works) and Git are installed. Run everything from the `samaritan_inn/` folder unless a step says otherwise.
 
 ### 1. Get the code
 ```bash
