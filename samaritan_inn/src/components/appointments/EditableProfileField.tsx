@@ -15,9 +15,8 @@ import {
 
 /**
   One coach-editable profile field: a white textbox with its own
-  Edit / Save / Cancel. Used on the /appointments profile card and on the
-  Profile tab; both save through PATCH /api/caseworkers/me, so they always
-  update the same stored value.
+  Edit / Save / Cancel. Used in the coach's profile card on the Profile tab;
+  every field saves through PATCH /api/caseworkers/me.
 
   Each value is checked with the same rules the server uses
   (src/lib/caseworker-fields.ts) before it is sent, and a short "Saved"

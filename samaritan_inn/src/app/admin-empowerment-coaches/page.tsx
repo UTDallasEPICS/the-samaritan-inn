@@ -302,9 +302,9 @@ export default function AdminEmpowermentCoachesPage() {
                     ))}
                 </select>
                 <span className="mt-1 block text-xs text-gray-500">
-                  The linked coach sees these details on My Appointments and can
-                  edit their own phone, availability and Outlook / Bookings
-                  link (also on their Profile tab). Only accounts with the
+                  The linked coach sees these details on their Profile tab and
+                  can edit their own phone, availability and Outlook / Bookings
+                  link there. Only accounts with the
                   Empowerment Coach role (set on Manage Users) are listed.
                 </span>
               </label>

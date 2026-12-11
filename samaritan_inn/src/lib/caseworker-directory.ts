@@ -111,7 +111,7 @@ export function isLinkedAccountViolation(error: unknown) {
 /**
  * Error message when `userId` can't own a coach profile, or null when it can.
  * Only accounts with the "caseworker" role (shown as Empowerment Coach) are
- * linkable, since only they get the coach view on /appointments. Admins manage
+ * linkable, since only they get the coach section on Profile. Admins manage
  * everyone's profile on /admin-empowerment-coaches instead.
  */
 export async function checkLinkableAccount(userId: string | null) {

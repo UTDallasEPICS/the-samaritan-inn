@@ -46,12 +46,14 @@ test.describe('Empowerment Coaches directory (resident)', () => {
     await expect(page.getByRole('link', { name: /My Information/ })).toHaveCount(0);
   });
 
-  test('My Appointments page points residents to the coach list and loads upcoming appointments', async ({ page }) => {
-    await page.goto('/appointments');
-    await heading(page, 'My Appointments');
-    await expect(page.getByText('You have no upcoming appointments.', { exact: false })).toBeVisible();
-    await page.getByRole('link', { name: 'Find an Empowerment Coach' }).click();
-    await expect(page).toHaveURL('/empowerment-coaches');
+  test('the old My Appointments page is gone (404)', async ({ page }) => {
+    const res = await page.goto('/appointments');
+    expect(res?.status()).toBe(404);
+  });
+
+  test('residents do not get the coach section on Profile', async ({ page }) => {
+    await page.goto('/profile');
+    await expect(page.getByRole('heading', { name: 'My Empowerment Coach Profile' })).toHaveCount(0);
   });
 
   test('a resident cannot open Manage Coaches', async ({ page }) => {
@@ -63,16 +65,16 @@ test.describe('Empowerment Coaches directory (resident)', () => {
 test.describe('Coach view (caseworker1)', () => {
   test.use({ storageState: state('caseworker') });
 
-  test('"My Information →" on the directory opens the coach\'s own profile', async ({ page }) => {
+  test('"My Information →" on the directory opens the coach\'s section on Profile', async ({ page }) => {
     await page.goto('/empowerment-coaches');
     await page.getByRole('link', { name: /My Information/ }).click();
-    await expect(page).toHaveURL('/appointments');
-    await heading(page, 'My Information');
+    await expect(page).toHaveURL('/profile');
+    await expect(page.getByRole('heading', { name: 'My Empowerment Coach Profile' })).toBeVisible();
     await expect(page.getByText('B-101')).toBeVisible();
   });
 
   test('phone: invalid value is refused, valid value saves, Cancel discards', async ({ page }) => {
-    await page.goto('/appointments');
+    await page.goto('/profile');
     await page.getByRole('button', { name: 'Edit Phone' }).click();
     const input = page.getByLabel('Phone', { exact: true });
     await input.fill('abc');
@@ -96,7 +98,7 @@ test.describe('Coach view (caseworker1)', () => {
   });
 
   test('booking link must be a Microsoft Bookings / Outlook URL', async ({ page }) => {
-    await page.goto('/appointments');
+    await page.goto('/profile');
     await page.getByRole('button', { name: 'Edit Outlook / Microsoft Bookings link' }).click();
     await page.getByLabel('Outlook / Microsoft Bookings link').fill('https://example.com/book');
     await page.getByRole('button', { name: 'Save' }).click();
@@ -104,9 +106,8 @@ test.describe('Coach view (caseworker1)', () => {
     await page.getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('the same booking link is editable from Profile', async ({ page }) => {
+  test('Profile shows the coach\'s current booking link', async ({ page }) => {
     await page.goto('/profile');
-    await expect(page.getByRole('heading', { name: 'Outlook Bookings link' })).toBeVisible();
     await expect(page.getByRole('link', { name: CW1_LINK })).toBeVisible();
   });
 

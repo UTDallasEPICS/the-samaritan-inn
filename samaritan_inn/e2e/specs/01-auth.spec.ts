@@ -119,7 +119,7 @@ test.describe('Signed-out visitors', () => {
     await expect(nav.getByRole('link', { name: /sign up/i })).toHaveCount(0);
   });
 
-  for (const path of ['/', '/user-pass-form', '/empowerment-coaches', '/appointments', '/classes', '/announcements', '/admin-users', '/admin-forms', '/admin-empowerment-coaches']) {
+  for (const path of ['/', '/user-pass-form', '/empowerment-coaches', '/classes', '/announcements', '/admin-users', '/admin-forms', '/admin-empowerment-coaches']) {
     test(`${path} sends a signed-out visitor to login or unauthorized`, async ({ page }) => {
       await page.goto(path);
       await expect(page).toHaveURL(/\/auth\/(login|unauthorized)/);

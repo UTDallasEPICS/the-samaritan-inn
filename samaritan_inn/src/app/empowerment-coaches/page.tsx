@@ -78,11 +78,10 @@ export default function EmpowermentCoachesPage() {
             <p className="mt-1 text-center text-gray-500">
               Find your Empowerment Coach and book a time with them.
             </p>
-            {/* "Coaches" replaced "Appointments" in the menu, so coaches reach
-                their coach profile (My Information) from here. */}
+            {/* Coaches edit their own directory entry on the Profile tab. */}
             {can(session?.user?.role, "EDIT_OWN_COACH_PROFILE") && (
               <p className="mt-3 text-center text-sm">
-                <Link href="/appointments" className="font-semibold text-blue-600 hover:underline">
+                <Link href="/profile" className="font-semibold text-blue-600 hover:underline">
                   My Information →
                 </Link>
               </p>

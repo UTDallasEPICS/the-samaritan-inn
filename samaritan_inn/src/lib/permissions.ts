@@ -19,7 +19,7 @@ export type Permission =
   | 'REVIEW_REQUESTS' //approve/deny those requests
   | 'MANAGE_USERS' //add/edit/disable other users' accounts and change their roles (admin only)
   | 'MANAGE_CLASSES' //change the Calendly link shown on the Classes page (admin only)
-  | 'EDIT_OWN_COACH_PROFILE' //edit own Bookings link, availability and phone (Profile tab and /appointments)
+  | 'EDIT_OWN_COACH_PROFILE' //edit own Bookings link, availability and phone (Profile tab)
   | 'EDIT_OWN_SALESFORCE_USERNAME' //edit own Salesforce username (staff only)
 
   //Universal: every role gets these

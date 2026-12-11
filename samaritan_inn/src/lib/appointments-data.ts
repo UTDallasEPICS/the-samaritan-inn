@@ -1,10 +1,10 @@
 /**
- * Data layer for the Appointments and Empowerment Coaches pages (browser side).
+ * Data layer for the Empowerment Coaches page and the coach's Profile section (browser side).
  * Empowerment Coaches are still called "caseworkers" in code.
  *
  * Every value here comes from the app's API routes, which read real data:
- * caseworker details from Salesforce (via src/lib/caseworkers.ts) and
- * appointments from our database. Nothing in this file is hardcoded, so a
+ * caseworker details from the in-app directory or Salesforce (via
+ * src/lib/caseworkers.ts). Nothing in this file is hardcoded, so a
  * change of data source (e.g. Salesforce → Outlook) never touches the UI.
  */
 
@@ -36,20 +36,6 @@ export type CaseworkerData = {
   bookingHours: string;
 };
 
-/** One booked appointment, as returned by GET /api/my-events. */
-export type UpcomingAppointment = {
-  id: string;
-  title: string;
-  description: string | null;
-  /** ISO 8601 timestamps. */
-  startTime: string;
-  endTime: string;
-  ownerId: string | null;
-  /** Null when the caseworker's record couldn't be looked up. */
-  caseWorker: string | null;
-  caseWorkerTitle: string | null;
-};
-
 /** Reads the API's `{ error }` message when there is one. */
 async function readError(res: Response, fallback: string) {
   try {
@@ -66,33 +52,6 @@ export async function getCaseworkerData(): Promise<CaseworkerData> {
     throw new Error(await readError(res, "Unable to load Empowerment Coaches."));
   }
   return res.json();
-}
-
-/** The resident's appointments that haven't ended yet, soonest first. */
-export async function getUpcomingAppointments(): Promise<UpcomingAppointment[]> {
-  const res = await fetch("/api/my-events");
-  if (!res.ok) {
-    throw new Error(await readError(res, "Unable to load your appointments."));
-  }
-
-  const appointments: UpcomingAppointment[] = await res.json();
-  const now = Date.now();
-
-  return appointments
-    .filter((appt) => new Date(appt.endTime).getTime() > now)
-    .sort(
-      (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-    );
-}
-
-/** Cancels an appointment in both our database and Salesforce. */
-export async function cancelAppointment(id: string): Promise<void> {
-  const res = await fetch(`/api/my-events/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
-  if (!res.ok) {
-    throw new Error(await readError(res, "Unable to cancel this appointment."));
-  }
 }
 
 // ── Coach's own view (GET/PATCH /api/caseworkers/me) ──────────────────────────

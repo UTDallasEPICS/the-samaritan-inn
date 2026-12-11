@@ -361,10 +361,10 @@ const CalendarForm = () => {
 
           <div className="mt-4">
             <Link
-              href="/appointments"
+              href="/empowerment-coaches"
               className="inline-flex items-center gap-2 px-6 py-3 bg-gray-200 hover:bg-gray-300 text-gray-900 font-semibold rounded-lg shadow-md transition duration-300"
             >
-              Back to My Appointments
+              Back to Empowerment Coaches
             </Link>
           </div>
         </div>

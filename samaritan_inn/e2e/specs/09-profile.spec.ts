@@ -11,7 +11,7 @@ test.describe('Profile (resident3)', () => {
     await expect(page.getByText(ACCOUNTS.resident3.email)).toBeVisible();
     await expect(page.getByText('Role:').locator('..')).toContainText('Resident');
     await expect(page.getByRole('heading', { name: 'Salesforce username' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Outlook Bookings link' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'My Empowerment Coach Profile' })).toHaveCount(0);
   });
 
   test('profile does not show the internal database User ID', async ({ page }) => {
@@ -64,7 +64,7 @@ test.describe('Profile (staff)', () => {
   test('coach sees the Salesforce username and Bookings link sections', async ({ page }) => {
     await page.goto('/profile');
     await expect(page.getByRole('heading', { name: 'Salesforce username' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Outlook Bookings link' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'My Empowerment Coach Profile' })).toBeVisible();
   });
 
   test('saving a Salesforce username when Salesforce is unreachable shows a clear error', async ({ page }) => {
@@ -82,6 +82,6 @@ test.describe('Profile (admin)', () => {
   test('admin sees Salesforce username but not a Bookings link section', async ({ page }) => {
     await page.goto('/profile');
     await expect(page.getByRole('heading', { name: 'Salesforce username' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Outlook Bookings link' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'My Empowerment Coach Profile' })).toHaveCount(0);
   });
 });

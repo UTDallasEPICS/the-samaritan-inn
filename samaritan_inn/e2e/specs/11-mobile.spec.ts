@@ -81,17 +81,20 @@ test.describe('Phone width: admin tables', () => {
 });
 
 test.describe('Phone width: other pages', () => {
-  test('coach "My Information" fits even with a long Bookings link', async ({ browser }) => {
+  test('coach section on Profile fits even with a long Bookings link', async ({ browser }) => {
     const ctx = await browser.newContext({ ...PHONE, storageState: state('caseworker') });
     const page = await ctx.newPage();
-    await page.goto('/appointments');
-    await expect(page.getByRole('button', { name: 'Edit Outlook / Microsoft Bookings link' })).toBeInViewport();
+    await page.goto('/profile');
+    // The coach section sits below the account details, so scroll to it first.
+    const edit = page.getByRole('button', { name: 'Edit Outlook / Microsoft Bookings link' });
+    await edit.scrollIntoViewIfNeeded();
+    await expect(edit).toBeInViewport();
     await expectNoSidewaysPage(page);
     await ctx.close();
   });
 
   for (const [role, paths] of [
-    ['resident', ['/', '/user-pass-form', '/empowerment-coaches', '/appointments', '/classes', '/announcements', '/profile', '/resources']],
+    ['resident', ['/', '/user-pass-form', '/empowerment-coaches', '/classes', '/announcements', '/profile', '/resources']],
     ['admin', ['/', '/admin-users/create', '/admin-empowerment-coaches', '/admin-forms']],
   ] as const) {
     test(`${role} pages fit the screen`, async ({ browser }) => {

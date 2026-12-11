@@ -47,7 +47,7 @@ export default function Navigation() {
     `${mobile ? 'block w-full' : ''} px-3 py-2 rounded-md font-bold hover:bg-[#29abe2] ${pathname === path ? 'bg-[#29abe2]' : ''}`;
 
   // The "Appointments" menu item links to the Empowerment Coaches page, and
-  // stays highlighted on My Appointments, which is linked from there.
+  // stays highlighted on the Salesforce-mode booking pages under /appointments/.
   const coachesLinkClass = (mobile = false) =>
     pathname.startsWith('/appointments')
       ? linkClass(pathname, mobile)

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import Link from 'next/link';
 import Navigation from '@/components/Navigation';
-import BookingLinkSection from '@/components/profile/BookingLinkSection';
+import CoachProfileSection from '@/components/profile/CoachProfileSection';
 import SalesforceUserSection from '@/components/profile/SalesforceUserSection';
 import { can, isRole, ROLE_LABELS } from '@/lib/permissions';
 import { MAX_NAME_LENGTH, normalizeName } from '@/lib/names';
@@ -128,7 +128,7 @@ export default function Profile() {
                   </ul>
                 </div>
 
-                {can(session.user.role, 'EDIT_OWN_COACH_PROFILE') && <BookingLinkSection />}
+                {can(session.user.role, 'EDIT_OWN_COACH_PROFILE') && <CoachProfileSection />}
                 {can(session.user.role, 'EDIT_OWN_SALESFORCE_USERNAME') && (
                   <SalesforceUserSection />
                 )}

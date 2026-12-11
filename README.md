@@ -30,7 +30,7 @@ The app does four jobs:
 
 1. **Requests and approvals.** Residents fill in a Pass Request, Extended Curfew or Work Schedule form and pick their coach. Staff see pending forms, approve or deny them with a note, and residents see the decision in their history. An approved work schedule is created in Salesforce automatically.
 2. **Coaching appointments.** Residents find their Empowerment Coach in a searchable directory and book through the coach's Microsoft Bookings page. Coaches keep their own phone, hours and booking link up to date.
-3. **Communication.** Staff post announcements, which also appear on the home-page calendar. Residents can open the life-skills class calendar (Calendly), community resources, and the shelter's inFlow inventory system.
+3. **Communication.** Staff post announcements, which also appear on the home-page calendar. Residents can open the life-skills class calendar (Calendly), community resources, and the shelter's inFlow Showroom.
 4. **Accounts.** There is no public sign-up. Admins create resident accounts, and the app emails the resident a link to set their own password. Each resident account can be linked to that person's existing Salesforce Contact.
 
 ---
@@ -44,26 +44,26 @@ Roles live on `User.role`. Permissions are defined in one place, [`src/lib/permi
 | `resident` | Resident | Submit forms, see own history, book a coach, view classes, announcements and resources |
 | `caseworker` | Empowerment Coach | Review and decide forms **assigned to them**; post announcements; edit own coach profile and Salesforce username |
 | `lead_lifecoach` | Lead Lifecoach | Everything a coach can, for **every** coach's forms |
-| `admin` | Admin | Review all forms; manage users, coaches and the Classes link; post announcements |
+| `admin` | Admin | Review all forms; manage users, coaches and the Classes link; post announcements; edit own Salesforce username |
 
 ---
 
 ## Functional requirements by page
 
-All pages except login and password reset require a signed-in user. Signed-out visitors are sent to the login page. The menu shows **Home, Classes, Resources, Announcements, Appointments, Pass, Profile**. Admins get a Profile dropdown with **Manage Users** and **Manage Coaches**.
+Every page except login, password reset and Resources requires a signed-in user. Signed-out visitors are sent to the login page; a signed-out Profile page shows a Login link instead. The menu shows **Home, Classes, Resources, Announcements, Pass, Appointments, Profile**. The menu's **Appointments** opens the coach directory (`/empowerment-coaches`). Admins get a Profile dropdown with **Manage Users** and **Manage Coaches**.
 
 ### Sign-in and accounts (`/auth/...`)
 - **Login** (`/auth/login`): log in with email and password. Email is case-insensitive. Wrong credentials show "Invalid email or password".
 - **Forgot password** (`/auth/forgot-password`): request a reset link by email. The page always gives the same answer, so it never reveals whether an account exists. Links work once and expire after 1 hour.
 - **Reset password** (`/auth/reset-password`): set a new password from an emailed link. This also confirms the account's email.
-- **Logout**: asks for confirmation first.
+- **Logout**: the menu's Logout button asks for confirmation first. Profile also has a Logout button, which logs out right away.
 - **Sign-up** (`/auth/signup`) is turned off and returns 404. Admins create accounts instead.
 
 ### Home (`/`)
 - Welcome banner.
 - Tiles link to Appointments (the coach directory), Classes and Pass Forms.
 - A calendar marks the days that have announcements.
-- The **Navigate to inFlow** button opens the shelter's inFlow inventory in a new tab.
+- The **Navigate to inFlow** button opens the shelter's inFlow Showroom in a new tab.
 
 ### Pass Forms, resident side (`/user-pass-form`)
 Greets the resident by first name. Staff who open this page are sent to the staff review page instead.
@@ -74,7 +74,7 @@ Greets the resident by first name. Staff who open this page are sent to the staf
   - Start and end time for each day, or "Off".
   - Signature and signature date.
 - **Extended Curfew form:** dates needed, expected return time, whether it's ongoing, the reason, an optional resident who covers their chore, the assigned coach, and a signature.
-- **Pass Request form:** a date or date range, the reason, optional chore coverage, the assigned coach, and a signature.
+- **Pass Request form:** a date or date range, the reason, optional chore coverage (with the covering resident's signature), the assigned coach, and a signature.
 - Every form checks required fields before it can be sent and shows a confirmation afterwards.
 - **History table:** each submission with its type, submitted date, requested dates, reviewer and status (Pending, Approved or Denied).
 
@@ -90,18 +90,14 @@ Greets the resident by first name. Staff who open this page are sent to the staf
   - Decided forms are locked.
 - **Work schedules:**
   - Staff can reassign a work schedule to another coach.
-  - Approving one creates or updates the resident's `Work_Schedule__c` record in Salesforce.
+  - Approving one creates or updates the resident's `Work_Schedule__c` record in Salesforce. The record is filed under the schedule's **assigned** coach, so that coach must have entered their Salesforce username on Profile.
   - If Salesforce can't be reached, the approval is still saved, a warning appears, and a **Retry Salesforce Sync** button lets staff try again later.
 
 ### Empowerment Coaches directory (`/empowerment-coaches`)
 - Lists every coach with their title, room, phone, email and availability.
 - Search by name, title or room.
 - **Book an Appointment** opens the coach's Microsoft Bookings page in a new tab. Coaches without a link show "Online booking isn't set up for this coach yet."
-- Coaches see a **My Information →** link to their own profile.
-
-### Appointments (`/appointments`)
-- **Residents** see **My Appointments**, with a link to the coach directory and their upcoming appointments.
-- **Coaches** see **My Information**: their profile as residents see it. They can edit their phone, availability and Bookings link here; the same link can also be edited on Profile.
+- Coaches see a **My Information →** link to their own details on Profile.
 
 ### Classes (`/classes`)
 - Shows the life-skills class calendar from Calendly, where residents sign up.
@@ -116,8 +112,8 @@ Greets the resident by first name. Staff who open this page are sent to the staf
 
 ### Profile (`/profile`)
 - Shows name, email and role. The user can edit their own name.
-- Coaches can edit their Outlook Bookings link.
-- Staff can enter their **Salesforce username**. It's checked against active Salesforce users. Approved work schedules are created in Salesforce under this user, so the username is required for a coach's approvals to sync.
+- **Coaches** get a **My Empowerment Coach Profile** section: their directory entry as residents see it. They can edit their phone, availability and Outlook / Microsoft Bookings link here; email and room are set by an admin. A coach with no entry yet sees only the Bookings link field, and the first save adds them to the directory.
+- Staff can enter their **Salesforce username**. It's checked against active Salesforce users. Approved work schedules are created in Salesforce under the assigned coach's username, so a coach needs one for their residents' schedules to sync.
 
 ### Manage Users (`/admin-users`, admins only)
 - Lists every account with a role picker. Admins can't change their own role, so the site always keeps at least one admin.
@@ -147,11 +143,11 @@ No payment, marketing CRM or outside login service is used. Logins are handled i
 
 | Service | What it does here | Settings |
 | --- | --- | --- |
-| **Salesforce** (the shelter's case-management system) | Links each resident account to their Salesforce **Contact** (by Client ID or email). When staff approve a work schedule, the app creates a `Work_Schedule__c` record, signed in as that coach. Checks that staff usernames belong to active users. Code: `src/lib/salesforce.ts`. | `SF_*` |
+| **Salesforce** (the shelter's case-management system) | Links each resident account to their Salesforce **Contact** (by Client ID or email). When staff approve a work schedule, the app creates a `Work_Schedule__c` record, signed in as the resident's assigned coach. Checks that staff usernames belong to active users. Code: `src/lib/salesforce.ts`. | `SF_*` |
 | **Microsoft Bookings / Outlook** | Each coach's booking page. The app only links to it; bookings aren't sent back. | Per coach, in the app |
 | **Calendly** | Class calendar embedded on `/classes` | Admin sets it on `/classes` |
 | **Email (SMTP, via Nodemailer)** | Password-reset and account-setup emails | `SMTP_*`, `MAIL_FROM` |
-| **inFlow Inventory** | Link only, from the home-page button | `NEXT_PUBLIC_INFLOW_URL` |
+| **inFlow Showroom** | The shelter's inFlow Showroom page. Link only, from the home-page button | `NEXT_PUBLIC_INFLOW_URL` |
 
 Without Salesforce or email settings the rest of the app still works. Salesforce actions show an error, and in development emails are printed to the terminal. (`CASEWORKER_SOURCE="salesforce"` also turns on an older flow that books appointments as Salesforce Events.)
 
@@ -168,9 +164,11 @@ Without Salesforce or email settings the rest of the app still works. Salesforce
 | Auth | NextAuth.js v4: email and password login, JWT sessions, passwords hashed with bcryptjs |
 | UI | Tailwind CSS 3 and Material UI 7; `react-calendar` for calendars |
 | Email | Nodemailer |
+| Other packages | date-fns (dates) |
 | Tests | Playwright end-to-end tests (`e2e/`) |
 | Package manager | pnpm 12, pinned in `package.json` and run through Corepack |
 | Hosting | Docker (`node:22-alpine`) on AWS, deployed by GitHub Actions |
+| Other tools | Docker, only needed locally to test the production image |
 
 ---
 
@@ -205,11 +203,11 @@ Then edit `.env`. Only the first three settings are needed to run the app:
 | `NEXTAUTH_URL` | Everything | `"http://localhost:3000"` |
 | `NEXTAUTH_SECRET` | Everything | Any long random text, for example from `openssl rand -base64 32` |
 | `CASEWORKER_SOURCE` | Coach directory | `"local"` (the in-app coach list with Bookings links). `"salesforce"` turns on the older Salesforce booking flow. |
-| `SF_LOGIN_URL`, `SF_INSTANCE_URL`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET` | Salesforce lookups (Contacts, usernames) | Ask the team lead for the Sandbox values |
+| `SF_DOMAIN_URL`, `SF_INSTANCE_URL`, `SF_LOGIN_URL`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET` | Salesforce sign-in and lookups (Contacts, usernames, work schedules) | Ask the team lead for the Sandbox values. `SF_DOMAIN_URL` and `SF_INSTANCE_URL` are both the org's My Domain address (`https://<org>.my.salesforce.com`). When `SF_DOMAIN_URL` is set, it's used for sign-in instead of `SF_LOGIN_URL`. |
 | `SF_JWT_PRIVATE_KEY_PATH`, `SF_JWT_PRIVATE_KEY_PASSPHRASE`, `SF_JWT_AUDIENCE` | Sending approved work schedules to Salesforce | Generate your own key and certificate (see [below](#optional-salesforce-work-schedule-sync-key)) |
 | `SF_OWNER_ID`, `NEXT_PUBLIC_SF_OWNER_1..3`, `SF_DEFAULT_WHAT_ID` | Salesforce booking mode only | Not needed when `CASEWORKER_SOURCE="local"` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Sending real emails | Leave empty locally; emails are printed in the terminal |
-| `NEXT_PUBLIC_INFLOW_URL` | Home-page inFlow button | The shelter's inFlow link. If empty, the button opens inFlow's website. |
+| `NEXT_PUBLIC_INFLOW_URL` | Home-page inFlow button | The shelter's inFlow Showroom link. If empty, the button opens inFlow's website. |
 
 Never commit `.env`, `server.key` or `prisma/dev.db` (all are git-ignored). Share Salesforce and email secrets privately, not in group chats or the repo.
 
@@ -251,7 +249,7 @@ Open http://localhost:3000 and log in with a demo account:
 | Resident | resident1@example.com (also resident2) | resident123 |
 
 - **Lead Lifecoach account:** log in as the admin, open **Manage Users**, and change any account's role.
-- **Coach profiles:** add coaches on **Manage Coaches** and link each one to a coach login. Until then, the coach directory is empty.
+- **Coach profiles:** the coach directory starts empty. Add coaches on **Manage Coaches** and link each one to its coach login so they can edit their own details. A coach who saves a Bookings link on Profile is also added automatically.
 - **Your own admin account** (password of at least 12 characters):
   ```bash
   ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' ADMIN_NAME='Your Name' pnpm run create-admin
@@ -325,7 +323,7 @@ The app is **not** hosted on The Samaritan Inn's own servers. It runs on **AWS i
 - `CASEWORKER_SOURCE="local"` is set in the env file. Without it, the app falls back to the older Salesforce booking mode.
 - `SMTP_*` and `MAIL_FROM` are set with a sending account from The Samaritan Inn. Until then, reset and setup emails aren't sent.
 - The Salesforce JWT key (`server.key`) and `SF_JWT_*` settings are available to the server. The Docker build doesn't include the key file, so it has to be provided separately. Without it, approved work schedules don't sync.
-- `NEXT_PUBLIC_INFLOW_URL` is set to the shelter's inFlow link.
+- `NEXT_PUBLIC_INFLOW_URL` is set to the shelter's inFlow Showroom link.
 - The first prod admin is created with `create-admin`, not the seed.
 
 To test the production image on your own machine:
@@ -348,7 +346,7 @@ pnpm test:e2e
 pnpm test:e2e:report
 ```
 
-`pnpm test:auth` runs an older script that tests account creation and password reset against a running dev server.
+`pnpm test:auth` runs an older script that tests account creation and password reset. It needs `pnpm seed` run once and `pnpm dev` running in another terminal.
 
 ---
 
@@ -361,6 +359,7 @@ the-samaritan-inn/
 └── samaritan_inn/            # the Next.js app (run all commands here)
     ├── prisma/               # schema, migrations, seed and admin scripts
     ├── e2e/                  # Playwright end-to-end tests
+    ├── tests/                # older account and password-reset test script
     ├── ADR-WPR-REQ/          # requirements matrix, decision records, progress notes
     ├── DEVELOPMENT.md        # coding conventions and extra developer notes
     └── src/
@@ -373,7 +372,8 @@ the-samaritan-inn/
 
 ## Known gaps and future work
 
-- **Bookings aren't sent back to the app.** Residents book on Microsoft Bookings, which doesn't notify the app, so the **Upcoming Appointments** list stays empty in local mode.
+- **Bookings aren't sent back to the app.** Residents book on Microsoft Bookings, which doesn't notify the app, so the app has no list of a resident's upcoming appointments.
+- **Coach review limits are only enforced on screen.** The decision API checks that the user is staff, but not that the form is assigned to them or still pending. It also takes the reviewer's name from the request, so a coach could decide another coach's form or change a decided one by calling the API directly.
 - **Retired pages still open by direct address:** `/appointments/my-events`, and `/appointments/calendar-form`, which is only used in Salesforce booking mode.
 - **Pass Forms search page:** it has no Pending/Approved/Denied filter, and the filter icon can't be opened with a keyboard.
 - **Announcements:** the page has an Events section that no button opens.
