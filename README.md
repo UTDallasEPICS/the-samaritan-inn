@@ -190,6 +190,7 @@ If you already have the repo and are on another branch, commit or stash your cha
 corepack enable        # lets this project use its own pnpm version
 pnpm install
 ```
+On Windows, `corepack enable` fails with `EPERM: operation not permitted` unless the terminal is run as administrator. Run it once from an administrator terminal, or skip it and put `corepack` in front of every pnpm command in this README (`corepack pnpm install`, `corepack pnpm dev`, and so on).
 
 ### 3. Fill in `.env`
 ```bash
@@ -253,6 +254,10 @@ Open http://localhost:3000 and log in with a demo account:
 - **Your own admin account** (password of at least 12 characters):
   ```bash
   ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' ADMIN_NAME='Your Name' pnpm run create-admin
+  ```
+  In Windows PowerShell:
+  ```powershell
+  $env:ADMIN_EMAIL='you@example.com'; $env:ADMIN_PASSWORD='a-long-password'; $env:ADMIN_NAME='Your Name'; pnpm run create-admin
   ```
 - **A demo login stopped working?** Run `pnpm seed` again. It resets the demo accounts' passwords.
 
@@ -356,16 +361,22 @@ pnpm test:e2e:report
 the-samaritan-inn/
 ├── .github/workflows/        # stage / prod deploys (deploy.yml does the work)
 ├── Documentation/            # older feature write-ups
+├── end_of_sem_samaritan_inn.md  # EPICS end-of-semester checklist
 └── samaritan_inn/            # the Next.js app (run all commands here)
     ├── prisma/               # schema, migrations, seed and admin scripts
     ├── e2e/                  # Playwright end-to-end tests
     ├── tests/                # older account and password-reset test script
+    ├── public/               # static images (logo, inFlow icon, ...)
     ├── ADR-WPR-REQ/          # requirements matrix, decision records, progress notes
     ├── DEVELOPMENT.md        # coding conventions and extra developer notes
+    ├── .env.example          # template for your .env
+    ├── Dockerfile            # production image (node:22-alpine)
+    ├── package.json          # scripts and dependencies (pnpm version pinned here)
     └── src/
         ├── app/              # pages (one folder per route) and api/ routes
         ├── components/       # shared UI (forms, admin popups, navigation, ...)
-        └── lib/              # permissions, Salesforce client, email, dates, validation
+        ├── lib/              # permissions, Salesforce client, email, dates, validation
+        └── types/            # NextAuth session types (adds role to the session)
 ```
 
 ---
