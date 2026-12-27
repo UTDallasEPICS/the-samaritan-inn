@@ -1,7 +1,12 @@
 import { prisma } from '@/lib/prisma';
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
 
-export async function GET(req: Request) {
+// Resident names for the chore-coverage search on the forms. Logged-in users only.
+export async function GET(req: NextRequest) {
+  if (!(await getServerSessionInfo(req))) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   const { searchParams } = new URL(req.url);
   const q = searchParams.get('q')?.trim() ?? '';
   const residents = await prisma.user.findMany({

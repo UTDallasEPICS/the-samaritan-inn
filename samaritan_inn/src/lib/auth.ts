@@ -63,10 +63,21 @@ export const authOptions: NextAuthOptions = {
     strategy: "jwt",
   },
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger }) {
       if (user) {
         token.id = user.id;
         token.role = user.role;
+      }
+      // Client called useSession().update() (e.g. after editing their name):
+      // re-read the name from the database instead of trusting the client payload.
+      if (trigger === "update" && token.id) {
+        const fresh = await prisma.user.findUnique({
+          where: { id: token.id },
+          select: { name: true },
+        });
+        if (fresh) {
+          token.name = fresh.name;
+        }
       }
       return token;
     },

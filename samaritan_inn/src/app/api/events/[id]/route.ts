@@ -1,13 +1,17 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
+import { getAnnouncementManager } from '@/lib/announcementAccess'
 import { prisma } from '@/lib/prisma'
 
 // PUT /api/events/:id
 export async function PUT(
-  req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
   try {
+    // Only staff who manage announcements may change events.
+    const manager = await getAnnouncementManager(req);
+    if (manager instanceof NextResponse) return manager;
     const { title, content, startDate, endDate, startTime, endTime } =
       await req.json()
 
@@ -52,11 +56,14 @@ export async function PUT(
 
 // DELETE /api/events/:id
 export async function DELETE(
-  _req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
   try {
+    // Only staff who manage announcements may change events.
+    const manager = await getAnnouncementManager(req);
+    if (manager instanceof NextResponse) return manager;
     await prisma.event.delete({ where: { id } })
     return NextResponse.json({ success: true })
   } catch (error) {

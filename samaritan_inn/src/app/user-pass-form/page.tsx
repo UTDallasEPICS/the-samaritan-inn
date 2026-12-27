@@ -9,6 +9,8 @@ import ExtendedCurfewForm from '@/components/ExtendedCurfewForm';
 import PassRequestForm from '@/components/PassRequestForm';
 import StatusBadge from '@/components/StatusBadge';
 import { can } from '@/lib/permissions';
+import { getFirstName } from '@/lib/names';
+import { formatPickedDate } from '@/lib/dates';
 
 type FormType = 'work-schedule' | 'extended-curfew' | 'pass-request' | null;
 
@@ -27,6 +29,10 @@ export default function PassFormPage() {
 
   const [activeForm, setActiveForm] = useState<FormType>(null);
   const [activityFeed, setActivityFeed] = useState<ActivityRow[]>([]);
+
+  useEffect(() => {
+    if (status === 'unauthenticated') router.replace('/auth/login');
+  }, [status, router]);
 
   //Redirects admin/caseworker to admin forms page
   useEffect(() => {
@@ -66,7 +72,7 @@ export default function PassFormPage() {
         const workRows: ActivityRow[] = works.map((r: Record<string, string>) => ({
           formType: 'Work Schedule',
           submittedAt: r.submittedAt,
-          requestedDates: new Date(r.weekOf).toLocaleDateString(),
+          requestedDates: formatPickedDate(r.weekOf),
           caseworker: r.adminName ?? '—',
           decision: r.status ?? 'PENDING',
         }));
@@ -91,7 +97,7 @@ export default function PassFormPage() {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-primary">Pass Forms</h1>
-          <p className="text-secondary font-semibold mt-1">Hi, {userName}</p>
+          <p className="text-xl text-secondary font-semibold mt-1">Hi {getFirstName(session?.user?.name)}</p>
         </div>
 
         <div className="flex flex-wrap justify-center gap-8 mt-10">

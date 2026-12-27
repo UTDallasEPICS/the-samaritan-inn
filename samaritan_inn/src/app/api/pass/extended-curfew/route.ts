@@ -1,16 +1,14 @@
 import { prisma } from '@/lib/prisma';
 import { NextResponse } from 'next/server';
 import { getServerSessionInfo } from '@/lib/getServerSessionInfo';
-import { requestListWhere, withAssignedCaseworkerNames } from '@/lib/requestAccess';
+import { getFormSubmitter, requestListWhere, withAssignedCaseworkerNames } from '@/lib/requestAccess';
 import type { NextRequest } from 'next/server';
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const {
-      userId,
       todayDate,
-      residentName,
       assignedCaseworkerId,
       datesNeeded,
       expectedReturnTime,
@@ -21,9 +19,9 @@ export async function POST(req: Request) {
       residentSignature,
     } = body;
 
-    if (!userId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // File it under the logged-in user, never an ID or name sent by the browser.
+    const submitter = await getFormSubmitter(req);
+    if (submitter instanceof NextResponse) return submitter;
 
     if (
       !datesNeeded?.trim() ||
@@ -38,9 +36,9 @@ export async function POST(req: Request) {
 
     const request = await prisma.extendedCurfewRequest.create({
       data: {
-        userId,
+        userId: submitter.id,
         todayDate: new Date(todayDate),
-        residentName,
+        residentName: submitter.name,
         datesNeeded,
         expectedReturnTime,
         isOngoing,

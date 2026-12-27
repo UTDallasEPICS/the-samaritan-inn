@@ -87,7 +87,13 @@ export default function PendingFormsPage() {
             </div>
           )}
 
-          <div className="bg-white rounded-md shadow">
+          {/* On phones the table scrolls sideways. The header filter menus open inside
+              that scroll box, so it gets extra height while a menu is open. */}
+          <div
+            className={`bg-white rounded-md shadow overflow-x-auto md:overflow-visible ${
+              showNameFilter || showFormTypeFilter ? 'min-h-56' : ''
+            }`}
+          >
             {loading ? (
               <p className="text-sm text-gray-400 py-6 text-center">Loading forms…</p>
             ) : pending.length === 0 ? (
@@ -183,7 +189,7 @@ export default function PendingFormsPage() {
                       <td className="py-3 px-4">
                         <button
                           onClick={() => setActiveDetail({ formKey: f.formKey, id: f.id })}
-                          className="text-sm text-secondary font-semibold hover:underline"
+                          className="whitespace-nowrap text-sm text-secondary font-semibold hover:underline"
                         >
                           View Details
                         </button>

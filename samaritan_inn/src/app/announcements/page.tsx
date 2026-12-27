@@ -13,6 +13,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import SidebarCalendar from "@/components/SidebarCalendar";
 import { can } from '@/lib/permissions';
+import { todayISODate } from '@/lib/dates';
 
 
 interface Announcement {
@@ -152,10 +153,7 @@ const filteredItems = section === 'announcements' ? filteredAnnouncements : filt
   const res = await fetch('/api/announcements', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...newAnnouncement,
-      author: 'Admin',
-    }),
+    body: JSON.stringify(newAnnouncement),
   });
       if (!res.ok) return console.error('Post failed');
       const data = await res.json();
@@ -254,7 +252,7 @@ const filteredItems = section === 'announcements' ? filteredAnnouncements : filt
                   if (section === 'announcements') {
                     setNewAnnouncement(prev => ({
                       ...prev,
-                      date: selectedDate || new Date().toISOString().slice(0, 10),
+                      date: selectedDate || todayISODate(),
                     }));
                   }
                   setShowModal(true);
